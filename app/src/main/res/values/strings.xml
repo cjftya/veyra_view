@@ -1,3 +1,26 @@
 <resources>
-    <string name="app_name">VeyraView</string>
+    <string name="app_name">Veyra View</string>
+    <string name="gallery_folders">Folders</string>
+    <string name="gallery_root_folder">Storage</string>
+    <string name="gallery_options">Folder options</string>
+    <string name="gallery_refresh">Refresh</string>
+    <string name="gallery_settings">App permissions</string>
+    <string name="gallery_change_selection">Change selected media</string>
+    <string name="gallery_permission">Allow access to photos and videos to see your folders.</string>
+    <string name="gallery_allow">Allow access</string>
+    <string name="gallery_load_error">Couldn’t load media folders.</string>
+    <string name="gallery_retry">Try again</string>
+    <string name="gallery_empty">No photos or videos found.</string>
+    <string name="gallery_empty_selected">No photos or videos are available with the current access.</string>
+    <string name="album_back">Back to folders</string>
+    <string name="album_position">%1$d / %2$d</string>
+    <string name="album_visible_range">%1$d–%2$d / %3$d</string>
+    <string name="album_fast_scroll">Fast scroll through album</string>
+    <string name="album_video">Video</string>
+    <string name="album_load_error">Couldn’t load this folder.</string>
+    <string name="album_empty">No accessible photos or videos in this folder.</string>
+    <plurals name="gallery_item_count">
+        <item quantity="one">%1$,d item</item>
+        <item quantity="other">%1$,d items</item>
+    </plurals>
 </resources>
