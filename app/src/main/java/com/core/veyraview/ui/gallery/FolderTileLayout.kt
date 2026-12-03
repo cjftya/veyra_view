@@ -24,16 +24,33 @@ private val tilePatterns = listOf(
     listOf(GalleryTile(), GalleryTile(column = 1, rows = 2), GalleryTile(row = 1)),
 )
 
-internal fun folderTileGroups(folderCount: Int, seed: Int): List<GalleryTileGroup> = buildList {
+private val threeColumnFolderPatterns = tilePatterns.flatMap { pattern ->
+    val height = pattern.maxOf { it.row + it.rows }
+    val right = GalleryTile(column = 2)
+    val extraColumn = if (height == 1) listOf(listOf(right)) else {
+        listOf(listOf(right.copy(rows = 2)), listOf(right, right.copy(row = 1)))
+    }
+    extraColumn.map { (pattern + it).sortedWith(compareBy(GalleryTile::row, GalleryTile::column)) }
+}
+
+internal fun folderTileGroups(folderCount: Int, seed: Int, columnCount: Int = 2): List<GalleryTileGroup> = buildList {
     val random = Random(seed)
+    val patterns = if (columnCount == 3) threeColumnFolderPatterns else tilePatterns
     var startIndex = 0
     while (startIndex < folderCount) {
         val remaining = folderCount - startIndex
-        val tiles = tilePatterns.filter { it.size <= remaining }.random(random)
+        val tiles = if (columnCount == 3 && remaining == 1) {
+            listOf(GalleryTile(column = 1))
+        } else {
+            patterns.filter { it.size <= remaining && (columnCount == 2 || remaining - it.size != 1) }.random(random)
+        }
         add(GalleryTileGroup(startIndex, tiles))
         startIndex += tiles.size
     }
 }
+
+internal fun folderColumnCount(availableWidth: Int, twoColumnWidth: Int, cell: Int, gap: Int, folderCount: Int): Int =
+    if (canFitThirdTile(availableWidth, availableWidth - twoColumnWidth, cell, gap, folderCount)) 3 else 2
 
 private val twoRowAlbumPatterns = tilePatterns.map { pattern ->
     pattern.map { tile -> GalleryTile(column = tile.row, row = tile.column, columns = tile.rows, rows = tile.columns) }
@@ -59,10 +76,11 @@ private val threeRowAlbumPatterns = twoRowAlbumPatterns.flatMap { pattern ->
 internal fun albumRowCount(toolbarExcludedHeight: Int, footerHeight: Int, cell: Int, gap: Int, mediaCount: Int): Int {
     val galleryHeight = toolbarExcludedHeight - footerHeight
     val emptySpace = galleryHeight - (2 * cell + gap)
-    return if (mediaCount >= 3 && cell > 0 && emptySpace >= cell + gap &&
-        emptySpace * 100L >= toolbarExcludedHeight * 40L
-    ) 3 else 2
+    return if (canFitThirdTile(toolbarExcludedHeight, emptySpace, cell, gap, mediaCount)) 3 else 2
 }
+
+private fun canFitThirdTile(availableSpace: Int, emptySpace: Int, cell: Int, gap: Int, itemCount: Int): Boolean =
+    itemCount >= 3 && cell > 0 && emptySpace >= cell + gap && emptySpace * 100L >= availableSpace * 40L
 
 internal fun albumTileGroups(aspectRatios: List<Float>, rowCount: Int = 2): List<GalleryTileGroup> = buildList {
     val patterns = if (rowCount == 3) threeRowAlbumPatterns else twoRowAlbumPatterns

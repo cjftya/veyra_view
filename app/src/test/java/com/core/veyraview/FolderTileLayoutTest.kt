@@ -1,6 +1,7 @@
 package com.core.veyraview
 
 import com.core.veyraview.ui.gallery.folderTileGroups
+import com.core.veyraview.ui.gallery.folderColumnCount
 import com.core.veyraview.ui.gallery.AlbumScrollPositions
 import com.core.veyraview.ui.gallery.albumRowCount
 import com.core.veyraview.ui.gallery.albumTileGroups
@@ -9,6 +10,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FolderTileLayoutTest {
+    @Test
+    fun foldersAddThirdColumnOnlyAtFortyPercentWithSpaceForAnotherCard() {
+        assertEquals(2, folderColumnCount(799, 480, 216, 16, 10))
+        assertEquals(3, folderColumnCount(800, 480, 216, 16, 10))
+        assertEquals(2, folderColumnCount(800, 480, 216, 16, 2))
+        assertEquals(2, folderColumnCount(75, 45, 22, 32, 10))
+    }
+
     @Test
     fun fastScrollPreviewUsesTheMediaNearestTheTargetViewportCenter() {
         val groups = albumTileGroups(List(5) { 0.5f })
@@ -108,28 +117,34 @@ class FolderTileLayoutTest {
     }
 
     @Test
-    fun tileGroupsCoverBothColumnsWithoutOverlapsOrMissingFolders() {
+    fun tileGroupsFillTheGridWithoutOverlapsOrMissingFolders() {
         val allowedSizes = setOf(1 to 1, 2 to 1, 1 to 2)
 
-        for (count in 0..24) {
-            for (seed in 0..24) {
-                var placed = 0
-                for (group in folderTileGroups(count, seed)) {
-                    assertEquals(placed, group.startIndex)
-                    val cells = mutableSetOf<Pair<Int, Int>>()
-                    for (tile in group.tiles) {
-                        assertTrue(tile.columns to tile.rows in allowedSizes)
-                        for (row in tile.row until tile.row + tile.rows) {
-                            for (column in tile.column until tile.column + tile.columns) {
-                                assertTrue(column in 0..1)
-                                assertTrue(cells.add(column to row))
+        for (columnCount in 2..3) {
+            for (count in 0..24) {
+                for (seed in 0..24) {
+                    var placed = 0
+                    for (group in folderTileGroups(count, seed, columnCount)) {
+                        assertEquals(placed, group.startIndex)
+                        val cells = mutableSetOf<Pair<Int, Int>>()
+                        for (tile in group.tiles) {
+                            assertTrue(tile.columns to tile.rows in allowedSizes)
+                            for (row in tile.row until tile.row + tile.rows) {
+                                for (column in tile.column until tile.column + tile.columns) {
+                                    assertTrue(column in 0 until columnCount)
+                                    assertTrue(cells.add(column to row))
+                                }
                             }
                         }
+                        if (columnCount == 3 && count == 1) {
+                            assertEquals(setOf(1 to 0), cells)
+                        } else {
+                            assertEquals(group.rowCount * columnCount, cells.size)
+                        }
+                        placed += group.tiles.size
                     }
-                    assertEquals(group.rowCount * 2, cells.size)
-                    placed += group.tiles.size
+                    assertEquals(count, placed)
                 }
-                assertEquals(count, placed)
             }
         }
     }

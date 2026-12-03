@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -71,6 +72,7 @@ internal fun GalleryScreen(
 ) {
     val context = LocalContext.current
     val gridState = rememberLazyListState()
+    var folderColumnCount by rememberSaveable { mutableIntStateOf(0) }
     val layoutSeed = rememberSaveable { Random.nextInt() }
     var openedFolder by rememberSaveable(stateSaver = OpenFolderSaver) { mutableStateOf<MediaFolder?>(null) }
     val accessRefresh = refreshToken.takeUnless { access.full }
@@ -123,6 +125,8 @@ internal fun GalleryScreen(
                 FolderScreen(
                     result = result,
                     gridState = gridState,
+                    previousColumnCount = folderColumnCount,
+                    onColumnCountChanged = { folderColumnCount = it },
                     layoutSeed = layoutSeed,
                     access = access,
                     onRequestAccess = onRequestAccess,

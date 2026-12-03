@@ -39,6 +39,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +94,8 @@ private val FolderCoverDispatcher = Dispatchers.IO.limitedParallelism(2)
 internal fun FolderScreen(
     result: Result<List<MediaFolder>>?,
     gridState: LazyListState,
+    previousColumnCount: Int,
+    onColumnCountChanged: (Int) -> Unit,
     layoutSeed: Int,
     access: MediaAccess,
     onRequestAccess: () -> Unit,
@@ -114,7 +117,18 @@ internal fun FolderScreen(
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         contentAlignment = Alignment.TopCenter,
     ) {
-        val galleryWidth = minOf(MaxGalleryWidth, (maxHeight - topPadding - bottomPadding).coerceAtLeast(0.dp))
+        val twoColumnWidth = minOf(maxWidth, MaxGalleryWidth, (maxHeight - topPadding - bottomPadding).coerceAtLeast(0.dp))
+        val cell = ((twoColumnWidth - GridHorizontalPadding * 2 - TileGap) / 2).coerceAtLeast(0.dp)
+        val columnCount = with(LocalDensity.current) {
+            folderColumnCount(
+                availableWidth = maxWidth.roundToPx(),
+                twoColumnWidth = twoColumnWidth.roundToPx(),
+                cell = cell.roundToPx(),
+                gap = TileGap.roundToPx(),
+                folderCount = folders.size,
+            )
+        }
+        val galleryWidth = if (columnCount == 3) twoColumnWidth + cell + TileGap else twoColumnWidth
         Box(
             Modifier.widthIn(max = galleryWidth).fillMaxSize(),
         ) {
@@ -123,6 +137,9 @@ internal fun FolderScreen(
                     folders,
                     layoutSeed,
                     gridState,
+                    columnCount = columnCount,
+                    previousColumnCount = previousColumnCount,
+                    onColumnCountChanged = onColumnCountChanged,
                     contentPadding = PaddingValues(
                         top = topPadding,
                         bottom = bottomPadding + 16.dp,
@@ -180,17 +197,47 @@ private fun FolderGrid(
     folders: List<MediaFolder>,
     seed: Int,
     state: LazyListState,
+    columnCount: Int,
+    previousColumnCount: Int,
+    onColumnCountChanged: (Int) -> Unit,
     contentPadding: PaddingValues,
     toolbar: @Composable () -> Unit,
     sharedCard: @Composable (String, Modifier) -> Modifier,
     onOpenFolder: (MediaFolder, Bitmap?) -> Unit,
 ) {
-    val groups = remember(folders.size, seed) { folderTileGroups(folders.size, seed) }
+    val groups = remember(folders.size, seed, columnCount) { folderTileGroups(folders.size, seed, columnCount) }
     val density = LocalDensity.current
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val cellSize = ((maxWidth - GridHorizontalPadding * 2 - TileGap) / 2).coerceAtLeast(0.dp)
+        val cellSize = ((maxWidth - GridHorizontalPadding * 2 - TileGap * (columnCount - 1)) / columnCount)
+            .coerceAtLeast(0.dp)
         val pitch = cellSize + TileGap
+        val scrollAnchor = remember(state, columnCount, previousColumnCount, folders.size, seed) {
+            if (previousColumnCount > 0 && previousColumnCount != columnCount && state.firstVisibleItemIndex > 0) {
+                val previousGroups = folderTileGroups(folders.size, seed, previousColumnCount)
+                previousGroups.getOrNull(state.firstVisibleItemIndex - 1)?.let {
+                    it.startIndex to state.firstVisibleItemScrollOffset
+                }
+            } else {
+                null
+            }
+        }
+        LaunchedEffect(columnCount, previousColumnCount, scrollAnchor) {
+            if (previousColumnCount != columnCount) {
+                scrollAnchor?.let { (folderIndex, offset) ->
+                    val groupIndex = groups.indexOfLast { it.startIndex <= folderIndex }
+                    val group = groups[groupIndex]
+                    val tile = group.tiles[folderIndex - group.startIndex]
+                    val tileTop = with(density) { (pitch * tile.row).roundToPx() }
+                    val tileHeight = with(density) { (pitch * tile.rows - TileGap).roundToPx() }
+                    state.requestScrollToItem(
+                        index = groupIndex + 1,
+                        scrollOffset = tileTop + offset.coerceAtMost((tileHeight - 1).coerceAtLeast(0)),
+                    )
+                }
+                onColumnCountChanged(columnCount)
+            }
+        }
         LazyColumn(
             state = state,
             contentPadding = contentPadding,
