@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "VeyraView"
 include(":app")
+include(":devtool")

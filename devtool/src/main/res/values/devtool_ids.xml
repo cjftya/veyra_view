@@ -1,0 +1,5 @@
+<resources>
+    <item name="devtool_brightness" type="id" />
+    <item name="devtool_contrast" type="id" />
+    <item name="devtool_gamma" type="id" />
+</resources>
