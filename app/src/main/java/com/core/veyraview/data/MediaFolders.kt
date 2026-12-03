@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import java.io.IOException
 import java.text.Collator
 import kotlin.math.ceil
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -143,19 +144,35 @@ private suspend fun readMediaEntries(
                 }
                 onEntry(id, directory.substringAfterLast('/'), AlbumMedia(cover, cursor.getString(4).orEmpty(), ratio))
             }
-        } ?: error("MediaStore collection is unavailable")
+        } ?: error("MediaStore collection is unavailable: $collection")
     }
 
+    var firstQueryFailure: RuntimeException? = null
+    var readAnyCollection = false
+    fun tryAddCollection(volume: String, collection: Uri, isVideo: Boolean) {
+        coroutine.ensureActive()
+        try {
+            addCollection(volume, collection, isVideo)
+            readAnyCollection = true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: RuntimeException) {
+            if (firstQueryFailure == null) firstQueryFailure = error
+        }
+    }
+
+    val albumVolume = folderId?.substringBefore('/')
     for (volume in volumes) {
-        if (folderId != null && volume != folderId.substringBefore('/')) continue
+        if (albumVolume != null && volume != albumVolume) continue
         if (access.photos || access.selected) {
-            addCollection(volume, MediaStore.Images.Media.getContentUri(volume), isVideo = false)
+            tryAddCollection(volume, MediaStore.Images.Media.getContentUri(volume), isVideo = false)
         }
         if (access.videos || access.selected) {
-            addCollection(volume, MediaStore.Video.Media.getContentUri(volume), isVideo = true)
+            tryAddCollection(volume, MediaStore.Video.Media.getContentUri(volume), isVideo = true)
         }
     }
-
+    coroutine.ensureActive()
+    if (!readAnyCollection) firstQueryFailure?.let { throw it }
 }
 
 @Suppress("DEPRECATION")
