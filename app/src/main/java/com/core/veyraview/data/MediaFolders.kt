@@ -17,6 +17,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import java.io.IOException
 import java.text.Collator
+import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -59,11 +60,17 @@ internal data class MediaFolder(
     val cover: FolderCover,
 )
 
-internal data class MediaRecency(val modifiedAt: Long, val addedAt: Long, val id: Long) : Comparable<MediaRecency> {
-    private val changedAt: Long get() = modifiedAt.takeIf { it > 0L } ?: addedAt
+internal data class MediaRecency(
+    val modifiedAt: Long,
+    val addedAt: Long,
+    val id: Long,
+    val takenAtMillis: Long = 0L,
+) : Comparable<MediaRecency> {
+    private val creationTimeMillis: Long
+        get() = takenAtMillis.takeIf { it > 0L } ?: TimeUnit.SECONDS.toMillis(addedAt.coerceAtLeast(0L))
 
     override fun compareTo(other: MediaRecency): Int =
-        compareValuesBy(this, other, { it.changedAt }, { it.addedAt }, { it.id })
+        compareValuesBy(this, other, { it.creationTimeMillis }, { it.addedAt }, { it.id })
 }
 
 internal data class FolderCover(val uri: Uri, val isVideo: Boolean, val recency: MediaRecency)
@@ -103,6 +110,7 @@ private suspend fun readMediaEntries(
     val pathColumn = if (hasRelativePaths) MediaColumns.RELATIVE_PATH else MediaColumns.DATA
     val columns = arrayOf(
         MediaColumns._ID, pathColumn, MediaColumns.DATE_ADDED, MediaColumns.DATE_MODIFIED, MediaColumns.DISPLAY_NAME,
+        MediaColumns.DATE_TAKEN,
     )
     val coroutine = currentCoroutineContext()
     val folderDirectory = folderId?.substringAfter('/')
@@ -130,12 +138,17 @@ private suspend fun readMediaEntries(
                 val mediaId = cursor.getLong(0)
                 val cover = FolderCover(
                     ContentUris.withAppendedId(collection, mediaId), isVideo,
-                    MediaRecency(modifiedAt = cursor.getLong(3), addedAt = cursor.getLong(2), id = mediaId),
+                    MediaRecency(
+                        modifiedAt = cursor.getLong(3),
+                        addedAt = cursor.getLong(2),
+                        id = mediaId,
+                        takenAtMillis = if (cursor.isNull(5)) 0L else cursor.getLong(5),
+                    ),
                 )
                 val ratio = if (folderId == null) 1f else {
-                    val width = cursor.getInt(5)
-                    val height = cursor.getInt(6)
-                    val rotation = if (hasOrientation) cursor.getInt(7) else 0
+                    val width = cursor.getInt(6)
+                    val height = cursor.getInt(7)
+                    val rotation = if (hasOrientation) cursor.getInt(8) else 0
                     when {
                         width <= 0 || height <= 0 -> 1f
                         rotation == 90 || rotation == 270 -> height.toFloat() / width

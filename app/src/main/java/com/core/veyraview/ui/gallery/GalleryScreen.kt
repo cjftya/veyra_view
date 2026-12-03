@@ -47,12 +47,17 @@ private val OpenFolderSaver = listSaver<MediaFolder?, Any>(
         folder?.let {
             val recency = it.cover.recency
             listOf(it.id, it.name, it.count, it.cover.uri.toString(), it.cover.isVideo,
-                recency.modifiedAt, recency.addedAt, recency.id)
+                recency.modifiedAt, recency.addedAt, recency.id, recency.takenAtMillis)
         }.orEmpty()
     },
     restore = {
         val recency = if (it.size >= 8) {
-            MediaRecency(modifiedAt = it[5] as Long, addedAt = it[6] as Long, id = it[7] as Long)
+            MediaRecency(
+                modifiedAt = it[5] as Long,
+                addedAt = it[6] as Long,
+                id = it[7] as Long,
+                takenAtMillis = it.getOrNull(8) as? Long ?: 0L,
+            )
         } else {
             MediaRecency(modifiedAt = 0L, addedAt = it[5] as Long, id = 0L)
         }

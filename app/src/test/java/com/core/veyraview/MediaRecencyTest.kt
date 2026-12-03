@@ -6,19 +6,22 @@ import org.junit.Test
 
 class MediaRecencyTest {
     @Test
-    fun mostRecentlyModifiedItemComesFirstEvenIfItWasAddedEarlier() {
-        val editedPhoto = MediaRecency(modifiedAt = 500L, addedAt = 100L, id = 1L)
-        val newerImport = MediaRecency(modifiedAt = 300L, addedAt = 400L, id = 2L)
+    fun newerCaptureComesFirstEvenIfTheOlderPhotoWasImportedAndEditedLater() {
+        val editedPhoto = MediaRecency(modifiedAt = 500L, addedAt = 400L, id = 1L, takenAtMillis = 100_000L)
+        val newerCapture = MediaRecency(modifiedAt = 300L, addedAt = 300L, id = 2L, takenAtMillis = 290_000L)
 
-        assertEquals(listOf(editedPhoto, newerImport), listOf(newerImport, editedPhoto).sortedDescending())
+        assertEquals(listOf(newerCapture, editedPhoto), listOf(editedPhoto, newerCapture).sortedDescending())
     }
 
     @Test
-    fun missingModificationUsesAddedTimeAndEqualSecondsUseMediaId() {
-        val firstCapture = MediaRecency(modifiedAt = 500L, addedAt = 500L, id = 10L)
-        val secondCapture = MediaRecency(modifiedAt = 0L, addedAt = 500L, id = 11L)
-        val older = MediaRecency(modifiedAt = 480L, addedAt = 480L, id = 9L)
+    fun missingOrInvalidCaptureUsesAddedSecondsAndEqualTimesUseMediaId() {
+        val importedImage = MediaRecency(modifiedAt = 900L, addedAt = 500L, id = 10L)
+        val importedVideo = MediaRecency(modifiedAt = 0L, addedAt = 500L, id = 11L, takenAtMillis = -1L)
+        val capture = MediaRecency(modifiedAt = 500L, addedAt = 500L, id = 9L, takenAtMillis = 500_001L)
 
-        assertEquals(listOf(secondCapture, firstCapture, older), listOf(firstCapture, older, secondCapture).sortedDescending())
+        assertEquals(
+            listOf(capture, importedVideo, importedImage),
+            listOf(importedImage, importedVideo, capture).sortedDescending(),
+        )
     }
 }
