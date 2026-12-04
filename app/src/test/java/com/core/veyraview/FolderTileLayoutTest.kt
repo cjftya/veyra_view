@@ -3,13 +3,64 @@ package com.core.veyraview
 import com.core.veyraview.ui.gallery.folderTileGroups
 import com.core.veyraview.ui.gallery.folderColumnCount
 import com.core.veyraview.ui.gallery.AlbumScrollPositions
+import com.core.veyraview.ui.gallery.AuroraField
+import com.core.veyraview.ui.gallery.auroraCell
 import com.core.veyraview.ui.gallery.albumRowCount
 import com.core.veyraview.ui.gallery.albumTileGroups
+import com.core.veyraview.ui.gallery.folderScrollStarts
+import com.core.veyraview.ui.gallery.GalleryTile
+import com.core.veyraview.ui.gallery.GalleryTileGroup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FolderTileLayoutTest {
+    @Test
+    fun scrollDistanceIsContinuousAcrossGroupBoundariesAndLongJumps() {
+        val narrow = GalleryTileGroup(0, listOf(GalleryTile()))
+        val wide = GalleryTileGroup(1, listOf(GalleryTile(columns = 2, rows = 2)))
+        val groups = listOf(narrow, wide)
+        val album = AlbumScrollPositions(groups, pitch = 112, gap = 12, sidePadding = 16, viewportWidth = 100)
+        assertEquals(112L, album.scrollOffsetAt(1, 0))
+        assertEquals(111L, album.scrollOffsetAt(0, 111))
+
+        val folderStarts = folderScrollStarts(groups, toolbarHeight = 64, gap = 12) { it.rowCount * 112 - 12 }
+        assertEquals(listOf(0L, 76L, 188L), folderStarts.toList())
+        val largeAlbum = AlbumScrollPositions(List(25_000) { wide.copy(startIndex = it) }, 112, 12, 16, 100)
+        val (lastGroup, endOffset) = largeAlbum.positionFor(1f)
+        assertEquals(5_599_920L, largeAlbum.scrollOffsetAt(lastGroup, endOffset))
+    }
+
+    @Test
+    fun auroraRevisitingACellReproducesItsGeometryAfterLongOrReverseScrolls() {
+        val field = AuroraField(seed = 91843, fog = false)
+        fun sample(index: Long) = field.sprite(index).run {
+            listOf(variant.toFloat(), start, span, crossStart, crossSpan, opacity)
+        }
+        val initial = sample(2)
+        for (index in 0L..25_000L) sample(index)
+        for (index in 0L downTo -25_000L) sample(index)
+        assertEquals(initial, sample(2))
+        assertTrue((0L..24L).map(::sample).distinct().size > 20)
+    }
+
+    @Test
+    fun auroraPositionIsContinuousAcrossCellsInBothDirections() {
+        val field = AuroraField(seed = 63790, fog = true)
+        val interval = 320f
+        fun localLeft(index: Long, position: Double): Float {
+            val first = auroraCell(position, interval)
+            val phase = (position - first * interval.toDouble()).toFloat()
+            return ((index - first).toFloat() + field.sprite(index).start) * interval - phase
+        }
+        for (index in listOf(-50_000L, -1L, 0L, 1L, 50_000L)) {
+            val boundary = index * interval.toDouble()
+            assertEquals(index - 1, auroraCell(boundary - 0.125, interval))
+            assertEquals(index, auroraCell(boundary, interval))
+            assertEquals(0.25f, localLeft(index, boundary - 0.125) - localLeft(index, boundary + 0.125), 0.001f)
+        }
+    }
+
     @Test
     fun foldersAddThirdColumnOnlyAtFortyPercentWithSpaceForAnotherCard() {
         assertEquals(2, folderColumnCount(799, 480, 216, 16, 10))

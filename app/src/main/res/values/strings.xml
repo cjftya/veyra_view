@@ -16,6 +16,7 @@
     <string name="album_position">%1$d / %2$d</string>
     <string name="album_visible_range">%1$d–%2$d / %3$d</string>
     <string name="album_fast_scroll">Fast scroll through album</string>
+    <string name="album_added_date">Added %1$s</string>
     <string name="album_video">Video</string>
     <string name="album_load_error">Couldn’t load this folder.</string>
     <string name="album_empty">No accessible photos or videos in this folder.</string>

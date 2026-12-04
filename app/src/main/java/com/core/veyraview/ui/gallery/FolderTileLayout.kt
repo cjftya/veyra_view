@@ -49,6 +49,21 @@ internal fun folderTileGroups(folderCount: Int, seed: Int, columnCount: Int = 2)
     }
 }
 
+internal fun folderScrollStarts(
+    groups: List<GalleryTileGroup>,
+    toolbarHeight: Int,
+    gap: Int,
+    groupHeight: (GalleryTileGroup) -> Int,
+): LongArray {
+    val starts = LongArray(groups.size + 1)
+    var nextStart = toolbarHeight.toLong() + gap
+    for ((index, group) in groups.withIndex()) {
+        starts[index + 1] = nextStart
+        nextStart += groupHeight(group).toLong() + gap
+    }
+    return starts
+}
+
 internal fun folderColumnCount(availableWidth: Int, twoColumnWidth: Int, cell: Int, gap: Int, folderCount: Int): Int =
     if (canFitThirdTile(availableWidth, availableWidth - twoColumnWidth, cell, gap, folderCount)) 3 else 2
 
@@ -169,11 +184,13 @@ internal class AlbumScrollPositions(
         return closestIndex
     }
 
-    fun progressAt(groupIndex: Int, offset: Int): Float {
-        if (!canScroll) return 0f
-        val start = groupStarts.getOrNull(groupIndex) ?: return 0f
-        return ((start + offset).toFloat() / maxScroll).coerceIn(0f, 1f)
+    fun scrollOffsetAt(groupIndex: Int, offset: Int): Long {
+        val start = groupStarts.getOrNull(groupIndex) ?: return 0L
+        return (start.toLong() + offset).coerceIn(0L, maxScroll.toLong())
     }
+
+    fun progressAt(groupIndex: Int, offset: Int): Float =
+        if (canScroll) scrollOffsetAt(groupIndex, offset).toFloat() / maxScroll else 0f
 
     private fun positionAt(offset: Int): Pair<Int, Int> {
         if (groupStarts.isEmpty()) return 0 to 0

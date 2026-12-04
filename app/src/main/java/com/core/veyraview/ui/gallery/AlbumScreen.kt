@@ -4,8 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.util.Size
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.MutatePriority
@@ -61,18 +64,23 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.core.veyraview.R
 import com.core.veyraview.data.AlbumMedia
 import com.core.veyraview.data.MediaAccess
 import com.core.veyraview.data.MediaFolder
+import com.core.veyraview.data.MediaRecency
 import com.core.veyraview.data.readAlbumMedia
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
@@ -210,6 +218,7 @@ private fun AlbumMosaic(
             derivedStateOf { albumVisibleItems(listState.layoutInfo, groups, pitchPx, gapPx, anchor) }
         }
         val scope = rememberCoroutineScope()
+        val backgroundScrub = remember(listState, scope) { GalleryParallaxScrub(scope) }
         var closingViewport by remember { mutableStateOf<AlbumVisibleItems?>(null) }
         val requestBack: () -> Unit = {
             if (active && closingViewport == null) {
@@ -223,6 +232,7 @@ private fun AlbumMosaic(
         }
         BackHandler(enabled = active, onBack = requestBack)
         val displayedItems = closingViewport ?: visible
+        var fastScrollTouching by remember(listState) { mutableStateOf(false) }
         val sharedIndex = closingViewport?.closest ?: if (entered) visible.closest else coverIndex
         val otherCardAlpha = animateFloatAsState(
             targetValue = if (closingViewport == null) 1f else 0f,
@@ -250,7 +260,12 @@ private fun AlbumMosaic(
                 },
                 onBack = requestBack,
             )
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.fillMaxWidth().weight(1f).galleryParallax(horizontal = true, scrub = backgroundScrub) {
+                    positions.scrollOffsetAt(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                },
+                contentAlignment = Alignment.Center,
+            ) {
                 LazyRow(
                     state = listState,
                     modifier = Modifier.fillMaxWidth().height(gridHeight),
@@ -285,6 +300,12 @@ private fun AlbumMosaic(
                         }
                     }
                 }
+                AlbumScrollDate(
+                    recency = media.getOrNull(displayedItems.closest)?.cover?.recency,
+                    scrolling = listState.isScrollInProgress || (showFastScroll && fastScrollTouching),
+                    enabled = entered && showPosition && active && closingViewport == null,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 4.dp),
+                )
             }
             if (showFastScroll) {
                 Box(
@@ -298,6 +319,17 @@ private fun AlbumMosaic(
                                 positions = positions,
                                 media = media,
                                 enabled = active && closingViewport == null,
+                                isTouching = fastScrollTouching,
+                                onTouchChange = { fastScrollTouching = it },
+                                onSeekStarted = {
+                                    backgroundScrub.begin(
+                                        positions.scrollOffsetAt(
+                                            listState.firstVisibleItemIndex,
+                                            listState.firstVisibleItemScrollOffset,
+                                        ),
+                                    )
+                                },
+                                onSeekFinished = backgroundScrub::finish,
                                 modifier = Modifier.graphicsLayer { alpha = otherCardAlpha.value },
                             )
                         }
@@ -309,17 +341,64 @@ private fun AlbumMosaic(
 }
 
 @Composable
+private fun AlbumScrollDate(recency: MediaRecency?, scrolling: Boolean, enabled: Boolean, modifier: Modifier) {
+    val locale = LocalConfiguration.current.locales[0]
+    val formatter = remember(locale) { AlbumDateFormatter(locale) }
+    val takenAt = recency?.takenAtMillis ?: 0L
+    val addedAt = recency?.addedAt ?: 0L
+    val date = remember(takenAt, addedAt, formatter) { formatter.date(takenAt, addedAt) }
+    val time = remember(takenAt, formatter) { formatter.time(takenAt) }
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(scrolling, enabled) {
+        when {
+            !enabled -> visible = false
+            scrolling -> visible = true
+            else -> {
+                delay(900L)
+                visible = false
+            }
+        }
+    }
+
+    if (date == null) return
+    val dateLabel = if (time == null) stringResource(R.string.album_added_date, date) else date
+    AnimatedVisibility(
+        visible = enabled && visible,
+        modifier = modifier,
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(220)),
+    ) {
+        Text(
+            text = buildAnnotatedString {
+                append(dateLabel)
+                if (time != null) {
+                    withStyle(SpanStyle(color = Color.White.copy(alpha = 0.72f))) { append("  ·  $time") }
+                }
+            },
+            modifier = Modifier.background(Color(0xEB212127), CircleShape).padding(horizontal = 14.dp, vertical = 7.dp),
+            color = Color.White,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 private fun AlbumFastScrollFooter(
     listState: LazyListState,
     positions: AlbumScrollPositions,
     media: List<AlbumMedia>,
     enabled: Boolean,
+    isTouching: Boolean,
+    onTouchChange: (Boolean) -> Unit,
+    onSeekStarted: () -> Unit,
+    onSeekFinished: () -> Unit,
     modifier: Modifier,
 ) {
     val scope = rememberCoroutineScope()
     var scrubValue by remember { mutableStateOf<Float?>(null) }
     var finishDrag by remember { mutableStateOf<Job?>(null) }
-    var isTouching by remember { mutableStateOf(false) }
     var showBar by remember { mutableStateOf(false) }
     val scrolling = listState.isScrollInProgress
     LaunchedEffect(scrolling, isTouching, enabled) {
@@ -335,24 +414,31 @@ private fun AlbumFastScrollFooter(
     val scrollProgress by remember(listState, positions) {
         derivedStateOf { positions.progressAt(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) }
     }
+    val finishSeek: () -> Unit = {
+        finishDrag?.cancel()
+        finishDrag = scope.launch {
+            withFrameNanos { }
+            scrubValue = null
+            onSeekFinished()
+        }
+    }
     AlbumFastScrollBar(
         value = scrubValue ?: scrollProgress,
         visible = showBar,
         enabled = enabled,
         previewAt = { progress -> media[positions.previewIndex(progress).coerceIn(media.indices)].cover },
-        onTouchChange = { isTouching = it },
+        onTouchChange = { touching ->
+            onTouchChange(touching)
+            if (!touching) finishSeek()
+        },
         onValueChange = { value ->
             finishDrag?.cancel()
+            if (scrubValue == null) onSeekStarted()
             scrubValue = value
             val (group, offset) = positions.positionFor(value)
             listState.requestScrollToItem(group, offset)
         },
-        onValueChangeFinished = {
-            finishDrag = scope.launch {
-                withFrameNanos { }
-                scrubValue = null
-            }
-        },
+        onValueChangeFinished = finishSeek,
         modifier = modifier,
     )
 }

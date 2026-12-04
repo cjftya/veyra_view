@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.core.veyraview.R
@@ -76,7 +77,7 @@ import com.core.veyraview.data.loadFolderCover
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal val GalleryBackground = Color(0xFF171719)
+internal val GalleryBackground = Color(0xFF101521)
 private val CardBackground = Color(0xFF242427)
 private val FolderCardShape = RoundedCornerShape(8.dp)
 private val FolderCardShadow = Shadow(
@@ -129,36 +130,34 @@ internal fun FolderScreen(
             )
         }
         val galleryWidth = if (columnCount == 3) twoColumnWidth + cell + TileGap else twoColumnWidth
-        Box(
-            Modifier.widthIn(max = galleryWidth).fillMaxSize(),
-        ) {
-            when {
-                folders.isNotEmpty() -> FolderGrid(
-                    folders,
-                    layoutSeed,
-                    gridState,
-                    columnCount = columnCount,
-                    previousColumnCount = previousColumnCount,
-                    onColumnCountChanged = onColumnCountChanged,
-                    contentPadding = PaddingValues(
-                        top = topPadding,
-                        bottom = bottomPadding + 16.dp,
-                    ),
-                    toolbar = toolbar,
-                    sharedCard = sharedCard,
-                    onOpenFolder = onOpenFolder,
-                )
-                else -> Column(
-                    Modifier.fillMaxSize().padding(top = topPadding, bottom = bottomPadding),
-                ) {
-                    toolbar()
-                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                        when {
-                            !access.canRead -> FolderMessage(R.string.gallery_permission, R.string.gallery_allow, onRequestAccess)
-                            result == null -> CircularProgressIndicator(color = Color.White)
-                            result.isFailure -> FolderMessage(R.string.gallery_load_error, R.string.gallery_retry, onRefresh)
-                            else -> FolderMessage(if (access.full) R.string.gallery_empty else R.string.gallery_empty_selected)
-                        }
+        if (folders.isNotEmpty()) {
+            FolderGrid(
+                folders,
+                layoutSeed,
+                gridState,
+                galleryWidth = galleryWidth,
+                columnCount = columnCount,
+                previousColumnCount = previousColumnCount,
+                onColumnCountChanged = onColumnCountChanged,
+                contentPadding = PaddingValues(
+                    top = topPadding,
+                    bottom = bottomPadding + 16.dp,
+                ),
+                toolbar = toolbar,
+                sharedCard = sharedCard,
+                onOpenFolder = onOpenFolder,
+            )
+        } else {
+            Column(
+                Modifier.widthIn(max = galleryWidth).fillMaxSize().padding(top = topPadding, bottom = bottomPadding),
+            ) {
+                toolbar()
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    when {
+                        !access.canRead -> FolderMessage(R.string.gallery_permission, R.string.gallery_allow, onRequestAccess)
+                        result == null -> CircularProgressIndicator(color = Color.White)
+                        result.isFailure -> FolderMessage(R.string.gallery_load_error, R.string.gallery_retry, onRefresh)
+                        else -> FolderMessage(if (access.full) R.string.gallery_empty else R.string.gallery_empty_selected)
                     }
                 }
             }
@@ -197,6 +196,7 @@ private fun FolderGrid(
     folders: List<MediaFolder>,
     seed: Int,
     state: LazyListState,
+    galleryWidth: Dp,
     columnCount: Int,
     previousColumnCount: Int,
     onColumnCountChanged: (Int) -> Unit,
@@ -208,8 +208,8 @@ private fun FolderGrid(
     val groups = remember(folders.size, seed, columnCount) { folderTileGroups(folders.size, seed, columnCount) }
     val density = LocalDensity.current
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val cellSize = ((maxWidth - GridHorizontalPadding * 2 - TileGap * (columnCount - 1)) / columnCount)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val cellSize = ((galleryWidth - GridHorizontalPadding * 2 - TileGap * (columnCount - 1)) / columnCount)
             .coerceAtLeast(0.dp)
         val pitch = cellSize + TileGap
         val scrollAnchor = remember(state, columnCount, previousColumnCount, folders.size, seed) {
@@ -238,8 +238,21 @@ private fun FolderGrid(
                 onColumnCountChanged(columnCount)
             }
         }
+        val scrollStarts = remember(groups, pitch, density) {
+            with(density) {
+                folderScrollStarts(groups, ToolbarHeight.roundToPx(), TileGap.roundToPx()) { group ->
+                    (pitch * group.rowCount - TileGap).roundToPx()
+                }
+            }
+        }
+        Spacer(
+            Modifier.widthIn(max = galleryWidth).fillMaxSize().galleryParallax(horizontal = false) {
+                scrollStarts.getOrNull(state.firstVisibleItemIndex)?.plus(state.firstVisibleItemScrollOffset) ?: 0L
+            },
+        )
         LazyColumn(
             state = state,
+            modifier = Modifier.widthIn(max = galleryWidth).fillMaxSize(),
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(TileGap),
         ) {
