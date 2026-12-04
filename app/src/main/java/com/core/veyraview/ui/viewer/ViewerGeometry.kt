@@ -8,7 +8,7 @@ import kotlin.math.sqrt
 
 internal const val ViewerBaseScale = 1f
 internal const val ViewerDoubleTapScale = 2.5f
-internal const val ViewerMaxScale = 5f
+internal const val ViewerMaxScale = 10f
 
 internal data class ViewerTransform(val scale: Float = ViewerBaseScale, val offset: Offset = Offset.Zero) {
     val isZoomed: Boolean get() = scale > ViewerBaseScale
