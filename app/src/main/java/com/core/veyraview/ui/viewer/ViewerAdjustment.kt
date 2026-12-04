@@ -91,19 +91,24 @@ internal fun rememberViewerAdjustmentEffect(
     val auto = if (transitionKey == null || result == null) result else current
     val from = previous.takeIf { auto != null && transitionKey != null && result != null }
     val fraction = if (from != null) blend.value else 1f
-    if ((auto == null || auto == EnhancementResult()) && from == null && values.manual == ViewerAdjustments.Original) return null
-    val kind = when {
-        hdr -> AdjustmentShaderKind.Hdr
-        auto?.lut != null && from?.lut != null -> AdjustmentShaderKind.LutBlend
-        auto?.lut != null -> AdjustmentShaderKind.Lut
-        auto?.localContrast != null -> AdjustmentShaderKind.LocalContrast
-        else -> AdjustmentShaderKind.Sdr
-    }
+    if (!values.hasEffect(auto, from)) return null
+    val kind = adjustmentShaderKind(hdr, auto, from)
     val renderers = remember { mutableMapOf<AdjustmentShaderKind, AdjustmentRenderer>() }
     val renderer = renderers.getOrPut(kind) { AdjustmentRenderer(kind) }
     return remember(renderer, values.manual, values.strength, auto, from, fraction, width, height) {
         renderer.effect(values.manual, values.strength, auto, from, fraction, width, height)
     }
+}
+
+internal fun ViewerAdjustment.hasEffect(auto: EnhancementResult? = this.auto, from: EnhancementResult? = null) =
+    (auto != null && auto != EnhancementResult()) || from != null || manual != ViewerAdjustments.Original
+
+internal fun adjustmentShaderKind(hdr: Boolean, auto: EnhancementResult?, from: EnhancementResult? = null) = when {
+    hdr -> AdjustmentShaderKind.Hdr
+    auto?.lut != null && from?.lut != null -> AdjustmentShaderKind.LutBlend
+    auto?.lut != null -> AdjustmentShaderKind.Lut
+    auto?.localContrast != null -> AdjustmentShaderKind.LocalContrast
+    else -> AdjustmentShaderKind.Sdr
 }
 
 internal enum class AdjustmentShaderKind { Sdr, Hdr, LocalContrast, Lut, LutBlend }
@@ -140,6 +145,28 @@ internal class AdjustmentRenderer(private val kind: AdjustmentShaderKind) {
         width: Float,
         height: Float,
     ): RenderEffect {
+        updateUniforms(manual, strength, auto, from, fraction, width, height)
+        return android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "source").asComposeRenderEffect()
+    }
+
+    fun setBitmapSource(source: BitmapShader) {
+        shader.setInputShader("source", source)
+    }
+
+    fun bitmapShader(values: ViewerAdjustment, width: Int, height: Int): Shader {
+        updateUniforms(values.manual, values.strength, values.auto, null, 1f, width.toFloat(), height.toFloat())
+        return shader
+    }
+
+    private fun updateUniforms(
+        manual: ViewerAdjustments,
+        strength: Float,
+        auto: EnhancementResult?,
+        from: EnhancementResult?,
+        fraction: Float,
+        width: Float,
+        height: Float,
+    ) {
         val tone = auto?.tone ?: ViewerAdjustments.Original
         val old = from?.tone ?: tone
         shader.setFloatUniform("manualTone", manual.brightness, manual.contrast, manual.gamma)
@@ -165,7 +192,6 @@ internal class AdjustmentRenderer(private val kind: AdjustmentShaderKind) {
                 }
             }
         }
-        return android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "source").asComposeRenderEffect()
     }
 
     private fun bindAtlas(name: String, bitmap: Bitmap) {

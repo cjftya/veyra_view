@@ -74,6 +74,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -320,7 +321,10 @@ private fun ViewerPage(
             else -> item.aspectRatio
         }.takeIf { it.isFinite() && it > 0f } ?: 1f
         val fitted = viewerFit(viewport, aspect)
-        val adjustmentEffect = if (active && adjustmentAvailable) {
+        val originalVisible = originalOpacity >= 1f && (drawable != null || video?.rendered == true)
+        // Keep the shared thumbnail/original fade and special media on their existing path.
+        val directBitmap = (drawable as? BitmapDrawable)?.bitmap?.takeIf { sdr && originalVisible }
+        val adjustment = if (active && adjustmentAvailable) {
             val adjustment = adjustments.effective(automaticResult?.getOrNull())
             ViewerEnhancementMetrics(
                 video,
@@ -331,6 +335,9 @@ private fun ViewerPage(
                     else -> "Original"
                 },
             )
+            adjustment
+        } else null
+        val adjustmentEffect = if (adjustment != null && directBitmap == null) {
             key(item.cover.uri) {
                 rememberViewerAdjustmentEffect(
                     adjustment, hdr, adjustments.algorithm.takeIf { video != null },
@@ -415,6 +422,10 @@ private fun ViewerPage(
                 with(density) { Modifier.size(fitted.width.toDp(), fitted.height.toDp()) }
                     .graphicsLayer {
                         renderEffect = adjustmentEffect
+                        if (adjustment != null && directBitmap != null) {
+                            // There is a single bitmap draw, so fading needs no intermediate layer.
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        }
                         val current = if (active) gesture.transform else DefaultViewerTransform
                         val closingProgress = exitProgress()
                         val transform = exitTransform?.let { current.interpolate(it, closingProgress) } ?: current
@@ -430,15 +441,18 @@ private fun ViewerPage(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                val originalVisible = originalOpacity >= 1f && (drawable != null || video?.rendered == true)
-                if (thumbnail != null && !originalVisible) ViewerBitmap(thumbnail, item.name)
-                if (drawable != null) {
-                    Box(Modifier.fillMaxSize().graphicsLayer { alpha = originalOpacity }) {
-                        if (drawable is BitmapDrawable) ViewerBitmap(drawable.bitmap, item.name)
-                        else AnimatedViewerImage(drawable, item.name)
+                if (Build.VERSION.SDK_INT >= 33 && directBitmap != null && adjustment != null) {
+                    DirectViewerBitmap(directBitmap, item.name, adjustment)
+                } else {
+                    if (thumbnail != null && !originalVisible) ViewerBitmap(thumbnail, item.name)
+                    if (drawable != null) {
+                        Box(Modifier.fillMaxSize().graphicsLayer { alpha = originalOpacity }) {
+                            if (drawable is BitmapDrawable) ViewerBitmap(drawable.bitmap, item.name)
+                            else AnimatedViewerImage(drawable, item.name)
+                        }
                     }
+                    if (video != null) ViewerVideoSurface(video) { originalOpacity }
                 }
-                if (video != null) ViewerVideoSurface(video) { originalOpacity }
             }
             if (showOverlays) {
                 if (!adjustmentOpen) {
