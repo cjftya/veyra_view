@@ -24,27 +24,23 @@ private val captureDates by lazy { LruCache<CaptureDateKey, Long>(4096) }
 
 private data class CaptureDateKey(val uri: Uri, val modifiedAt: Long, val addedAt: Long)
 
-internal suspend fun fillMissingCaptureDates(context: Context, items: MutableList<AlbumMedia>) {
-    val missing = items.indices.filter { items[it].cover.recency.takenAtMillis <= 0L }
-    if (missing.isEmpty()) return
+internal suspend fun resolveMissingCaptureDates(context: Context, covers: List<FolderCover>): List<FolderCover> {
+    if (covers.isEmpty()) return covers
 
-    val corrections = coroutineScope {
-        missing.chunked((missing.size + CaptureDateReaders - 1) / CaptureDateReaders).map { indices ->
+    return coroutineScope {
+        covers.chunked((covers.size + CaptureDateReaders - 1) / CaptureDateReaders).map { chunk ->
             async(captureDateIo) {
-                indices.mapNotNull { index ->
+                chunk.map { cover ->
                     ensureActive()
-                    val media = items[index]
-                    val captureDate = readCaptureDate(context, media.cover)
-                    if (captureDate > 0L) index to captureDate else null
+                    val captureDate = readCaptureDate(context, cover)
+                    if (captureDate > 0L) {
+                        cover.copy(recency = cover.recency.copy(takenAtMillis = captureDate))
+                    } else {
+                        cover
+                    }
                 }
             }
-        }.awaitAll()
-    }
-    for (results in corrections) {
-        for ((index, captureDate) in results) {
-            val media = items[index]
-            items[index] = media.copy(cover = media.cover.copy(recency = media.cover.recency.copy(takenAtMillis = captureDate)))
-        }
+        }.awaitAll().flatten()
     }
 }
 

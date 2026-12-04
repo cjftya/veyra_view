@@ -262,7 +262,7 @@ private fun AlbumMosaic(
     onReturnPositioned: (Rect?) -> Unit,
     onBack: () -> Unit,
 ) {
-    val coverIndex = remember(media, folder.cover.uri) { media.indexOfFirst { it.cover.uri == folder.cover.uri } }
+    val coverIndex = if (media.firstOrNull()?.cover?.uri == folder.cover.uri) 0 else -1
     val albumInsets = WindowInsets.safeDrawing.union(WindowInsets.systemBarsIgnoringVisibility)
     val insetPadding = albumInsets.asPaddingValues()
     val layoutDirection = LocalLayoutDirection.current

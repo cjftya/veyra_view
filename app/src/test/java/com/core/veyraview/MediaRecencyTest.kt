@@ -7,7 +7,7 @@ import org.junit.Test
 
 class MediaRecencyTest {
     @Test
-    fun albumUsesCaptureThenFileDateAndPutsUndatedFilesLast() {
+    fun folderCoverMatchesFirstAlbumItemWhenCaptureAndFileDatesDiffer() {
         val reimportedPhoto = MediaRecency(modifiedAt = 300L, addedAt = 900L, id = 1L)
         val capture = MediaRecency(modifiedAt = 500L, addedAt = 800L, id = 2L, takenAtMillis = 400_000L)
         val olderCapture = capture.copy(id = 3L, takenAtMillis = 200_000L)
@@ -15,7 +15,10 @@ class MediaRecencyTest {
 
         val entries = listOf(undated, olderCapture, reimportedPhoto, capture)
 
-        assertEquals(listOf(capture, reimportedPhoto, olderCapture, undated), entries.sortedWith(albumRecencyNewestFirst))
+        val album = entries.sortedWith(albumRecencyNewestFirst)
+
+        assertEquals(listOf(capture, reimportedPhoto, olderCapture, undated), album)
+        assertEquals(album.first(), entries.minWithOrNull(albumRecencyNewestFirst))
     }
 
     @Test
@@ -23,18 +26,17 @@ class MediaRecencyTest {
         val editedPhoto = MediaRecency(modifiedAt = 500L, addedAt = 400L, id = 1L, takenAtMillis = 100_000L)
         val newerCapture = MediaRecency(modifiedAt = 300L, addedAt = 300L, id = 2L, takenAtMillis = 290_000L)
 
-        assertEquals(listOf(newerCapture, editedPhoto), listOf(editedPhoto, newerCapture).sortedDescending())
+        assertEquals(listOf(newerCapture, editedPhoto), listOf(editedPhoto, newerCapture).sortedWith(albumRecencyNewestFirst))
     }
 
     @Test
-    fun missingOrInvalidCaptureUsesAddedSecondsAndEqualTimesUseMediaId() {
-        val importedImage = MediaRecency(modifiedAt = 900L, addedAt = 500L, id = 10L)
-        val importedVideo = MediaRecency(modifiedAt = 0L, addedAt = 500L, id = 11L, takenAtMillis = -1L)
-        val capture = MediaRecency(modifiedAt = 500L, addedAt = 500L, id = 9L, takenAtMillis = 500_001L)
+    fun equalDatesUseAddedTimeAndMediaIdInBothViews() {
+        val image = MediaRecency(modifiedAt = 500L, addedAt = 600L, id = 10L)
+        val video = image.copy(id = 11L, takenAtMillis = -1L)
+        val capture = image.copy(addedAt = 500L, id = 12L, takenAtMillis = 500_000L)
+        val entries = listOf(capture, image, video)
 
-        assertEquals(
-            listOf(capture, importedVideo, importedImage),
-            listOf(importedImage, importedVideo, capture).sortedDescending(),
-        )
+        assertEquals(listOf(video, image, capture), entries.sortedWith(albumRecencyNewestFirst))
+        assertEquals(video, entries.minWithOrNull(albumRecencyNewestFirst))
     }
 }

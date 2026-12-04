@@ -1,6 +1,7 @@
 package com.core.veyraview
 
 import com.core.veyraview.data.MediaRecency
+import com.core.veyraview.data.albumRecencyNewestFirst
 import com.core.veyraview.data.parseExifCaptureDate
 import com.core.veyraview.data.parseVideoCaptureDate
 import java.time.Instant
@@ -34,15 +35,20 @@ class MediaCaptureDateTest {
     }
 
     @Test
-    fun invalidCaptureDatesKeepTheAdditionDateFallback() {
+    fun invalidCaptureDatesAreRejectedAndRecoveredCaptureDatesChangeTheCover() {
         assertNull(parseExifCaptureDate("2024:02:31 11:00:00", "+09:00"))
         assertNull(parseExifCaptureDate("2024:02:29 11:00:00", "+09:75"))
         assertNull(parseVideoCaptureDate("20240525T253456Z"))
 
         val olderPhoto = MediaRecency(modifiedAt = 0, addedAt = 1_720_000_000, id = 1)
-        val laterVideo = MediaRecency(modifiedAt = 0, addedAt = 1_719_000_000, id = 2)
+        val laterVideo = MediaRecency(modifiedAt = 0, addedAt = 1_719_000_000, id = 2, takenAtMillis = 1_719_000_000_000)
         val exifDate = checkNotNull(parseExifCaptureDate("2024:05:25 17:34:56", null))
-        assertTrue(olderPhoto > laterVideo)
-        assertTrue(olderPhoto.copy(takenAtMillis = exifDate) < laterVideo)
+        val recoveredPhoto = olderPhoto.copy(takenAtMillis = exifDate)
+        assertTrue(albumRecencyNewestFirst.compare(laterVideo, recoveredPhoto) < 0)
+
+        val newerExifPhoto = olderPhoto.copy(takenAtMillis = laterVideo.takenAtMillis + 1)
+        val entries = listOf(laterVideo, recoveredPhoto, newerExifPhoto)
+        assertEquals(newerExifPhoto, entries.sortedWith(albumRecencyNewestFirst).first())
+        assertEquals(newerExifPhoto, entries.minWithOrNull(albumRecencyNewestFirst))
     }
 }
