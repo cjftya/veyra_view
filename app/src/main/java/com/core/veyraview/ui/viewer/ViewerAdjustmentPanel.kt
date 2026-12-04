@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -34,7 +36,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -48,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.core.veyraview.R
+import kotlin.math.roundToInt
 
 private val AdjustmentPanelColor = Color(0xFF18171E)
 private val AdjustmentText = Color(0xFFF7F5FC)
@@ -67,11 +75,14 @@ internal fun ViewerAdjustButton(onClick: () -> Unit, modifier: Modifier = Modifi
 @Composable
 internal fun ViewerAdjustmentPanel(
     state: ViewerAdjustmentState,
-    automaticResult: Result<ViewerAdjustments>?,
+    automaticResult: Result<EnhancementResult>?,
+    video: Boolean,
+    sdr: Boolean,
     maxHeight: Dp,
     onClose: () -> Unit,
 ) {
-    val values = automaticResult?.getOrNull().takeIf { state.automatic } ?: state.manual
+    val values = state.manual
+    var showAlgorithms by remember { mutableStateOf(false) }
     val autoLabel = stringResource(R.string.viewer_adjust_auto)
     val closeLabel = stringResource(R.string.viewer_adjust_close)
     Surface(
@@ -109,10 +120,7 @@ internal fun ViewerAdjustmentPanel(
                 Text(autoLabel, color = AdjustmentText, style = MaterialTheme.typography.bodyMedium)
                 Switch(
                     checked = state.automatic,
-                    onCheckedChange = {
-                        state.original = false
-                        state.automatic = it
-                    },
+                    onCheckedChange = { state.automatic = it },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = AdjustmentText,
                         checkedTrackColor = Color(0xFF6551A1),
@@ -143,11 +151,53 @@ internal fun ViewerAdjustmentPanel(
                     ),
                 )
             }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.viewer_adjust_algorithm),
+                    Modifier.weight(1f),
+                    color = AdjustmentSecondaryText,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Box {
+                    TextButton(onClick = { showAlgorithms = true }) {
+                        Text(stringResource(state.algorithm.label), color = AdjustmentAccent)
+                    }
+                    DropdownMenu(
+                        expanded = showAlgorithms,
+                        onDismissRequest = { showAlgorithms = false },
+                        containerColor = AdjustmentPanelColor,
+                    ) {
+                        EnhancementAlgorithm.entries.forEach { algorithm ->
+                            val reason = algorithm.unavailable(video, sdr)
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(stringResource(algorithm.label))
+                                        if (reason != null) {
+                                            Text(stringResource(reason), style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                },
+                                onClick = {
+                                    state.algorithm = algorithm
+                                    showAlgorithms = false
+                                },
+                                enabled = reason == null,
+                            )
+                        }
+                    }
+                }
+            }
             val message = when {
+                state.algorithm.unavailable(video, sdr) != null -> state.algorithm.unavailable(video, sdr)
                 state.automatic && automaticResult == null -> R.string.viewer_adjust_analyzing
                 state.automatic && automaticResult?.isFailure == true -> R.string.viewer_adjust_auto_error
                 else -> null
             }
+            AdjustmentSlider(
+                R.string.viewer_adjust_strength, state.strength, 0f..1f,
+                percentage = stringResource(R.string.viewer_adjust_percentage, (state.strength * 100f).roundToInt()),
+            ) { state.strength = it }
             if (message != null) {
                 Text(
                     stringResource(message),
@@ -165,6 +215,15 @@ internal fun ViewerAdjustmentPanel(
             AdjustmentSlider(R.string.viewer_adjust_gamma, values.gamma, 0.5f..2.5f) {
                 state.change(values.copy(gamma = it))
             }
+            AdjustmentSlider(R.string.viewer_adjust_shadows, values.shadows, -1f..1f) {
+                state.change(values.copy(shadows = it))
+            }
+            AdjustmentSlider(R.string.viewer_adjust_highlights, values.highlights, -1f..1f) {
+                state.change(values.copy(highlights = it))
+            }
+            TextButton(onClick = state::reset, modifier = Modifier.align(Alignment.End)) {
+                Text(stringResource(R.string.viewer_adjust_reset), color = AdjustmentAccent)
+            }
         }
     }
 }
@@ -175,6 +234,7 @@ private fun AdjustmentSlider(
     labelId: Int,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
+    percentage: String? = null,
     onChange: (Float) -> Unit,
 ) {
     val label = stringResource(labelId)
@@ -196,6 +256,7 @@ private fun AdjustmentSlider(
                     .background(AdjustmentTrack, CircleShape))
             },
         )
+        if (percentage != null) Text(percentage, color = AdjustmentSecondaryText)
     }
 }
 

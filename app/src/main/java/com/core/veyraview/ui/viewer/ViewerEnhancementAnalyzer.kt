@@ -1,0 +1,194 @@
+package com.core.veyraview.ui.viewer
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ColorSpace
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
+import androidx.annotation.RequiresApi
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+
+internal data class EnhancementCacheKey(val uri: Uri, val algorithm: EnhancementAlgorithm, val positionMs: Long?)
+
+internal data class AnalyzedEnhancement(val result: EnhancementResult, val histogram: IntArray)
+
+private const val SampleSize = 192
+private const val SceneSampleSize = 32
+private const val SceneDistanceThreshold = 0.50f
+private val imageAnalysisDispatcher = Dispatchers.IO.limitedParallelism(1)
+
+@Composable
+internal fun rememberEnhancementAnalysis(
+    uri: Uri,
+    video: ViewerVideoState?,
+    state: ViewerAdjustmentState,
+    enabled: Boolean,
+): Result<EnhancementResult>? {
+    if (Build.VERSION.SDK_INT < 33) return null
+    val context = LocalContext.current.applicationContext
+    val lifecycle = LocalView.current.findViewTreeLifecycleOwner()?.lifecycle ?: return null
+    val algorithm = state.algorithm
+    var output by remember(uri, algorithm, enabled) { mutableStateOf<Result<EnhancementResult>?>(null) }
+    LaunchedEffect(uri, algorithm, enabled, video, lifecycle) {
+        if (!enabled) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (video == null) {
+                output = analysisResult {
+                    val key = EnhancementCacheKey(uri, algorithm, null)
+                    val previous = state.analysisCache.get(key)
+                    val update = previous ?: withContext(imageAnalysisDispatcher) { analyzeImage(context, uri, algorithm) }
+                    currentCoroutineContext().ensureActive()
+                    if (previous == null) state.analysisCache.put(key, update)
+                    update.result
+                }
+            } else {
+                snapshotFlow { video.analysisPosition }.collectLatest { position ->
+                    if (position.generation != 0L) delay(180)
+                    snapshotFlow { video.rendered && video.ready && video.texture?.isAvailable == true }
+                        .first { it }
+                    val currentMs = video.player?.currentPosition ?: position.positionMs
+                    val key = EnhancementCacheKey(uri, algorithm, currentMs)
+                    var baseline: IntArray? = null
+                    val initial = analysisResult {
+                        val previous = state.analysisCache.get(key)
+                        val update = previous ?: analyzeVideo(context, video, algorithm)
+                        currentCoroutineContext().ensureActive()
+                        if (previous == null) state.analysisCache.put(key, update)
+                        baseline = update.histogram
+                        update.result
+                    }
+                    if (initial.isSuccess || output?.isSuccess != true) output = initial
+                    val interval = if (algorithm == EnhancementAlgorithm.AdaptiveLut) 4_000L else 2_000L
+                    var backoff = interval
+                    while (true) {
+                        delay(backoff)
+                        if (!video.advancing) continue
+                        val drops = video.recentDroppedFrames()
+                        if (drops >= 3) {
+                            backoff = (backoff * 2).coerceAtMost(16_000L)
+                            continue
+                        }
+                        val start = SystemClock.elapsedRealtime()
+                        val probe = video.sampleBitmap(SceneSampleSize) ?: continue
+                        if (SystemClock.elapsedRealtime() - start >= 12L) {
+                            backoff = (backoff * 2).coerceAtMost(16_000L)
+                        } else {
+                            backoff = (backoff - interval).coerceAtLeast(interval)
+                        }
+                        val histogram = try {
+                            withContext(Dispatchers.Default) { probe.pixels().luminanceHistogram() }
+                        } finally {
+                            probe.recycle()
+                        }
+                        val previous = baseline
+                        if (previous == null || sceneDistance(previous, histogram) >= SceneDistanceThreshold) {
+                            val next = analysisResult {
+                                val update = analyzeVideo(context, video, algorithm)
+                                baseline = update.histogram
+                                update.result
+                            }
+                            if (next.isSuccess || output?.isSuccess != true) output = next
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return output
+}
+
+private suspend fun <T> analysisResult(analyze: suspend () -> T): Result<T> = try {
+    Result.success(analyze())
+} catch (error: CancellationException) {
+    throw error
+} catch (error: Exception) {
+    viewerEnhancementFailure(error)
+    Result.failure(error)
+} catch (error: LinkageError) {
+    viewerEnhancementFailure(error)
+    Result.failure(error)
+}
+
+@RequiresApi(33)
+private suspend fun analyzeImage(context: Context, uri: Uri, algorithm: EnhancementAlgorithm): AnalyzedEnhancement {
+    val sample = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+        if (algorithm == EnhancementAlgorithm.AdaptiveLut) {
+            decoder.setTargetSize(AdaptiveLutInputSize, AdaptiveLutInputSize)
+        } else {
+            val scale = minOf(1f, SampleSize.toFloat() / maxOf(info.size.width, info.size.height))
+            decoder.setTargetSize(
+                (info.size.width * scale).roundToInt().coerceAtLeast(1),
+                (info.size.height * scale).roundToInt().coerceAtLeast(1),
+            )
+        }
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+    }
+    return try {
+        analyzeSample(context, algorithm, sample)
+    } finally {
+        sample.recycle()
+    }
+}
+
+@RequiresApi(33)
+private suspend fun analyzeVideo(
+    context: Context,
+    video: ViewerVideoState,
+    algorithm: EnhancementAlgorithm,
+): AnalyzedEnhancement {
+    val size = if (algorithm == EnhancementAlgorithm.AdaptiveLut) AdaptiveLutInputSize else SampleSize
+    val bitmap = video.sampleBitmap(size) ?: error("Video frame unavailable")
+    return try {
+        withContext(Dispatchers.Default) { analyzeSample(context, algorithm, bitmap) }
+    } finally {
+        bitmap.recycle()
+    }
+}
+
+@RequiresApi(33)
+private suspend fun analyzeSample(
+    context: Context,
+    algorithm: EnhancementAlgorithm,
+    bitmap: Bitmap,
+): AnalyzedEnhancement = measureEnhancement("analysis_${algorithm.name}") {
+    val width = bitmap.width
+    val height = bitmap.height
+    val pixels = bitmap.pixels()
+    val histogram = pixels.luminanceHistogram()
+    currentCoroutineContext().ensureActive()
+    val result = when (algorithm) {
+        EnhancementAlgorithm.Legacy -> EnhancementResult(tone = autoViewerAdjustment(histogram))
+        EnhancementAlgorithm.AdaptiveGamma -> EnhancementResult(tone = ViewerAdjustments(gamma = adaptiveGamma(histogram)))
+        EnhancementAlgorithm.ShadowEnhancement -> EnhancementResult(tone = ViewerAdjustments(shadows = shadowEnhancement(histogram)))
+        EnhancementAlgorithm.LocalContrast -> EnhancementResult(localContrast = localContrastLut(pixels, width, height))
+        EnhancementAlgorithm.AdaptiveLut -> EnhancementResult(lut = adaptiveLut(context, pixels))
+    }
+    AnalyzedEnhancement(result, histogram)
+}
+
+private fun Bitmap.pixels(): IntArray = IntArray(width * height).also {
+    getPixels(it, 0, width, 0, 0, width, height)
+}

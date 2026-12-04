@@ -1,28 +1,30 @@
 package com.core.veyraview.ui.viewer
 
-import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.ColorSpace
-import android.graphics.ImageDecoder
+import android.graphics.BitmapShader
 import android.graphics.RuntimeShader
-import android.media.MediaMetadataRetriever
-import android.net.Uri
+import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.collection.LruCache
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 internal data class ViewerAdjustments(
     val brightness: Float = 0f,
     val contrast: Float = 1f,
     val gamma: Float = 1f,
+    val shadows: Float = 0f,
+    val highlights: Float = 0f,
 ) {
     companion object {
         val Original = ViewerAdjustments()
@@ -34,146 +36,266 @@ internal class ViewerAdjustmentState {
         private set
     var automatic by mutableStateOf(false)
     var original by mutableStateOf(false)
+    var algorithm by mutableStateOf(EnhancementAlgorithm.ShadowEnhancement)
+    var strength by mutableFloatStateOf(1f)
+    val analysisCache = LruCache<EnhancementCacheKey, AnalyzedEnhancement>(8)
 
     fun change(values: ViewerAdjustments) {
         manual = values
-        original = false
-        automatic = false
     }
 
-    fun effective(auto: ViewerAdjustments?): ViewerAdjustments = when {
-        original -> ViewerAdjustments.Original
-        automatic && auto != null -> auto
-        else -> manual
+    fun reset() {
+        manual = ViewerAdjustments.Original
+        automatic = false
+        original = false
+        strength = 1f
     }
+
+    fun effective(auto: EnhancementResult?): ViewerAdjustment =
+        if (original) ViewerAdjustment(ViewerAdjustments.Original)
+        else ViewerAdjustment(manual, auto.takeIf { automatic && strength > 0f }, strength)
 }
+
+internal data class ViewerAdjustment(
+    val manual: ViewerAdjustments,
+    val auto: EnhancementResult? = null,
+    val strength: Float = 1f,
+)
 
 @Composable
-internal fun rememberViewerAdjustmentEffect(values: ViewerAdjustments, hdr: Boolean): RenderEffect? {
+internal fun rememberViewerAdjustmentEffect(
+    values: ViewerAdjustment,
+    hdr: Boolean,
+    transitionKey: Any?,
+    width: Float,
+    height: Float,
+): RenderEffect? {
     if (Build.VERSION.SDK_INT < 33) return null
-    val renderer = remember(hdr) { AdjustmentRenderer(if (hdr) HdrAdjustmentShader else AdjustmentShader) }
-    if (values == ViewerAdjustments.Original) return null
-    return remember(values) { renderer.effect(values) }
-}
+    val result = values.auto
+    val blend = remember(transitionKey, result == null) { Animatable(1f) }
+    var current by remember(blend) { mutableStateOf(result) }
+    var previous by remember(blend) { mutableStateOf<EnhancementResult?>(null) }
+    LaunchedEffect(blend, result) {
+        if (result == current) return@LaunchedEffect
+        if (transitionKey != null && current != null && result != null) {
+            previous = current
+            blend.snapTo(0f)
+            current = result
+            blend.animateTo(1f, tween(320))
+        } else {
+            current = result
+        }
+        previous = null
+    }
 
-@RequiresApi(33)
-private class AdjustmentRenderer(source: String) {
-    private val shader by lazy { RuntimeShader(source) }
-
-    fun effect(values: ViewerAdjustments): RenderEffect {
-        shader.setFloatUniform("brightness", values.brightness)
-        shader.setFloatUniform("contrast", values.contrast)
-        shader.setFloatUniform("gamma", values.gamma)
-        return android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "source").asComposeRenderEffect()
+    val auto = if (transitionKey == null || result == null) result else current
+    val from = previous.takeIf { auto != null && transitionKey != null && result != null }
+    val fraction = if (from != null) blend.value else 1f
+    if ((auto == null || auto == EnhancementResult()) && from == null && values.manual == ViewerAdjustments.Original) return null
+    val kind = when {
+        hdr -> AdjustmentShaderKind.Hdr
+        auto?.lut != null && from?.lut != null -> AdjustmentShaderKind.LutBlend
+        auto?.lut != null -> AdjustmentShaderKind.Lut
+        auto?.localContrast != null -> AdjustmentShaderKind.LocalContrast
+        else -> AdjustmentShaderKind.Sdr
+    }
+    val renderers = remember { mutableMapOf<AdjustmentShaderKind, AdjustmentRenderer>() }
+    val renderer = renderers.getOrPut(kind) { AdjustmentRenderer(kind) }
+    return remember(renderer, values.manual, values.strength, auto, from, fraction, width, height) {
+        renderer.effect(values.manual, values.strength, auto, from, fraction, width, height)
     }
 }
 
-// Keep the same clamped RGB curve and premultiplied alpha handling as the GPU PoC.
-private const val AdjustmentShader = """
-    uniform shader source;
-    uniform float brightness;
-    uniform float contrast;
-    uniform float gamma;
+internal enum class AdjustmentShaderKind { Sdr, Hdr, LocalContrast, Lut, LutBlend }
 
+@RequiresApi(33)
+internal class AdjustmentRenderer(private val kind: AdjustmentShaderKind) {
+    private val shader = RuntimeShader(
+        CommonShader + when (kind) {
+            AdjustmentShaderKind.Hdr -> HdrShader
+            AdjustmentShaderKind.LocalContrast -> LocalContrastShader + sdrShader(
+                "vec3 corrected = rescale(rgb, localTone(luminance(rgb), xy));",
+            )
+            AdjustmentShaderKind.Lut -> lutShader("lut", "applyLut") + sdrShader(
+                "vec3 corrected = applyLut(rgb);",
+            )
+            AdjustmentShaderKind.LutBlend -> lutShader("lut", "applyLut") +
+                lutShader("oldLut", "applyOldLut") + "uniform float blend;" + sdrShader(
+                "vec3 corrected = mix(applyOldLut(rgb), applyLut(rgb), blend);",
+            )
+            AdjustmentShaderKind.Sdr -> AutoToneUniforms + sdrShader(
+                "vec3 corrected = sdrTone(rgb, autoTone, autoZones);",
+            )
+        },
+    )
+    private var atlas: Bitmap? = null
+    private var oldAtlas: Bitmap? = null
+
+    fun effect(
+        manual: ViewerAdjustments,
+        strength: Float,
+        auto: EnhancementResult?,
+        from: EnhancementResult?,
+        fraction: Float,
+        width: Float,
+        height: Float,
+    ): RenderEffect {
+        val tone = auto?.tone ?: ViewerAdjustments.Original
+        val old = from?.tone ?: tone
+        shader.setFloatUniform("manualTone", manual.brightness, manual.contrast, manual.gamma)
+        shader.setFloatUniform("manualZones", manual.shadows, manual.highlights)
+        shader.setFloatUniform("strength", strength.takeIf { auto != null } ?: 0f)
+        when (kind) {
+            AdjustmentShaderKind.Hdr, AdjustmentShaderKind.Sdr -> {
+                shader.setFloatUniform(
+                    "autoTone", lerp(old.brightness, tone.brightness, fraction),
+                    lerp(old.contrast, tone.contrast, fraction), lerp(old.gamma, tone.gamma, fraction),
+                )
+                shader.setFloatUniform("autoZones", lerp(old.shadows, tone.shadows, fraction), tone.highlights)
+            }
+            AdjustmentShaderKind.LocalContrast -> {
+                bindAtlas("curves", checkNotNull(auto?.localContrast))
+                shader.setFloatUniform("mediaSize", width.coerceAtLeast(1f), height.coerceAtLeast(1f))
+            }
+            AdjustmentShaderKind.Lut, AdjustmentShaderKind.LutBlend -> {
+                bindAtlas("lut", checkNotNull(auto?.lut))
+                if (kind == AdjustmentShaderKind.LutBlend) {
+                    bindAtlas("oldLut", checkNotNull(from?.lut))
+                    shader.setFloatUniform("blend", fraction)
+                }
+            }
+        }
+        return android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "source").asComposeRenderEffect()
+    }
+
+    private fun bindAtlas(name: String, bitmap: Bitmap) {
+        val previous = if (name == "oldLut") oldAtlas else atlas
+        if (previous === bitmap) return
+        measureEnhancement("lut_bind") {
+            val sampler = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            sampler.setFilterMode(BitmapShader.FILTER_MODE_LINEAR)
+            shader.setInputBuffer(name, sampler)
+        }
+        if (name == "oldLut") oldAtlas = bitmap else atlas = bitmap
+    }
+}
+
+private fun lerp(a: Float, b: Float, fraction: Float): Float = a + (b - a) * fraction
+
+private const val CommonShader = """
+    uniform shader source;
+    uniform float3 manualTone;
+    uniform float2 manualZones;
+    uniform float strength;
+
+    float luminance(float3 rgb) {
+        return dot(rgb, float3(0.2126, 0.7152, 0.0722));
+    }
+
+    float zones(float y, float2 levels) {
+        float shadow = smoothstep(0.018, 0.085, y) * (1.0 - smoothstep(0.12, 0.45, y));
+        float highlight = smoothstep(0.52, 0.84, y) * (1.0 - smoothstep(0.86, 1.0, y));
+        // Limit negative gain so the near-black ramp retains the ordering of neighboring tones.
+        float shadowLevel = max(levels.x, 0.0) + min(levels.x, 0.0) * 0.35;
+        return y + shadow * min(y, 0.12) * shadowLevel + highlight * 0.095 * levels.y;
+    }
+
+    float3 rescale(float3 rgb, float target) {
+        float y = luminance(rgb);
+        if (y <= 0.00001) return float3(target);
+        float peak = max(max(rgb.r, rgb.g), rgb.b);
+        return rgb * min(target / y, 1.0 / max(peak, 0.00001));
+    }
+
+    float3 sdrTone(float3 rgb, float3 tone, float2 levels) {
+        if (tone.x != 0.0 || tone.y != 1.0 || tone.z != 1.0) {
+            rgb = clamp((rgb - 0.5) * tone.y + 0.5 + tone.x, 0.0, 1.0);
+            rgb = pow(rgb, float3(1.0 / max(tone.z, 0.01)));
+        }
+        if (levels.x == 0.0 && levels.y == 0.0) return rgb;
+        return rescale(rgb, zones(luminance(rgb), levels));
+    }
+"""
+
+private fun sdrShader(automatic: String) = """
     half4 main(float2 xy) {
         half4 pixel = source.eval(xy);
         if (pixel.a <= 0.0) return half4(0.0);
-        vec3 rgb = vec3(pixel.rgb) / float(pixel.a);
-        rgb = (rgb - 0.5) * contrast + 0.5;
-        rgb = clamp(rgb + brightness, 0.0, 1.0);
-        rgb = pow(rgb, vec3(1.0 / max(gamma, 0.01)));
+        float3 rgb = float3(pixel.rgb) / float(pixel.a);
+        if (strength > 0.0) {
+            $automatic
+            rgb = mix(rgb, corrected, strength);
+        }
+        rgb = sdrTone(rgb, manualTone, manualZones);
         return half4(half3(rgb * float(pixel.a)), pixel.a);
     }
 """
 
-// Extended linear luminance keeps highlight values above SDR white and retains color ratios.
-private const val HdrAdjustmentShader = """
-    uniform shader source;
-    uniform float brightness;
-    uniform float contrast;
-    uniform float gamma;
+private val LocalContrastShader = """
+    uniform shader curves;
+    uniform float2 mediaSize;
+
+    float tileCurve(float y, float2 tile) {
+        return curves.eval(float2(clamp(y, 0.0, 1.0) * 63.0 + 0.5, tile.y * ${ContrastTiles}.0 + tile.x + 0.5)).r;
+    }
+
+    float localTone(float y, float2 xy) {
+        float2 center = clamp(xy / mediaSize * ${ContrastTiles}.0 - 0.5, 0.0, ${ContrastTiles - 1}.0);
+        float2 left = floor(center);
+        float2 right = min(left + 1.0, ${ContrastTiles - 1}.0);
+        float2 f = fract(center);
+        float top = mix(tileCurve(y, left), tileCurve(y, float2(right.x, left.y)), f.x);
+        float bottom = mix(tileCurve(y, float2(left.x, right.y)), tileCurve(y, right), f.x);
+        return mix(top, bottom, f.y);
+    }
+"""
+
+private fun lutShader(atlas: String, sample: String) = """
+    uniform shader $atlas;
+
+    float3 $sample(float3 rgb) {
+        // Work in encoded sRGB even when the destination uses another working space.
+        float3 linear = toLinearSrgb(rgb);
+        float3 srgb = mix(1.055 * pow(max(linear, 0.0), float3(1.0 / 2.4)) - 0.055,
+                          linear * 12.92, step(linear, float3(0.0031308)));
+        // Match the reference interpolation's binsize of 1.0001 / 32.
+        float3 cell = clamp(srgb, 0.0, 1.0) * (32.0 / 1.0001);
+        float b = floor(cell.b);
+        float2 rg = cell.rg + 0.5;
+        float3 first = $atlas.eval(rg + float2(0.0, b * 33.0)).rgb;
+        float3 second = $atlas.eval(rg + float2(0.0, (b + 1.0) * 33.0)).rgb;
+        float3 mapped = clamp(mix(first, second, fract(cell.b)), 0.0, 1.0);
+        float3 decoded = mix(pow((mapped + 0.055) / 1.055, float3(2.4)),
+                             mapped / 12.92, step(mapped, float3(0.04045)));
+        return fromLinearSrgb(decoded);
+    }
+"""
+
+private const val AutoToneUniforms = """
+    uniform float3 autoTone;
+    uniform float2 autoZones;
+"""
+
+// Extend the curve with its matching slope beyond SDR white, retaining HDR color ratios.
+private const val HdrShader = AutoToneUniforms + """
+    float3 hdrTone(float3 linear, float3 tone, float2 levels) {
+        float y = max(luminance(linear), 0.0);
+        float pivoted = max((y - 0.18) * tone.y + 0.18 + tone.x * 0.25, 0.0);
+        float exponent = 1.0 / max(tone.z, 0.01);
+        float adjusted = pow(min(pivoted, 1.0), exponent) + max(pivoted - 1.0, 0.0) * exponent;
+        adjusted = zones(adjusted, levels);
+        return y > 0.0001 ? linear * (adjusted / y) : float3(adjusted);
+    }
 
     half4 main(float2 xy) {
         half4 pixel = source.eval(xy);
         if (pixel.a <= 0.0) return half4(0.0);
-        vec3 linear = toLinearSrgb(vec3(pixel.rgb) / float(pixel.a));
-        float luminance = max(dot(linear, vec3(0.2126, 0.7152, 0.0722)), 0.0);
-        float tone = max((luminance - 0.18) * contrast + 0.18 + brightness * 0.25, 0.0);
-        float inverseGamma = 1.0 / max(gamma, 0.01);
-        // Extend the SDR curve with its matching slope at white.
-        float adjusted = pow(min(tone, 1.0), inverseGamma) + max(tone - 1.0, 0.0) * inverseGamma;
-        vec3 corrected = luminance > 0.0001 ? linear * (adjusted / luminance) : vec3(adjusted);
-        return half4(half3(fromLinearSrgb(corrected) * float(pixel.a)), pixel.a);
+        float3 linear = toLinearSrgb(float3(pixel.rgb) / float(pixel.a));
+        if (strength > 0.0) linear = mix(linear, hdrTone(linear, autoTone, autoZones), strength);
+        if (manualTone.x != 0.0 || manualTone.y != 1.0 || manualTone.z != 1.0 ||
+                manualZones.x != 0.0 || manualZones.y != 0.0) {
+            linear = hdrTone(linear, manualTone, manualZones);
+        }
+        return half4(half3(fromLinearSrgb(linear) * float(pixel.a)), pixel.a);
     }
 """
-
-@RequiresApi(33)
-internal suspend fun analyzeViewerAdjustment(context: Context, uri: Uri, videoPositionMs: Long?): ViewerAdjustments =
-    withContext(Dispatchers.IO) {
-        val sample = if (videoPositionMs != null) {
-            MediaMetadataRetriever().use { retriever ->
-                retriever.setDataSource(context, uri)
-                val params = MediaMetadataRetriever.BitmapParams().apply {
-                    preferredConfig = Bitmap.Config.ARGB_8888
-                }
-                retriever.getScaledFrameAtTime(
-                    videoPositionMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 192, 192, params,
-                )
-            } ?: error("Video frame unavailable")
-        } else {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
-                val scale = minOf(1f, 192f / maxOf(info.size.width, info.size.height))
-                decoder.setTargetSize(
-                    (info.size.width * scale).toInt().coerceAtLeast(1),
-                    (info.size.height * scale).toInt().coerceAtLeast(1),
-                )
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
-            }
-        }
-        try {
-            autoViewerAdjustment(sample.luminanceHistogram())
-        } finally {
-            sample.recycle()
-        }
-    }
-
-private fun Bitmap.luminanceHistogram(): IntArray {
-    val pixels = IntArray(width * height)
-    getPixels(pixels, 0, width, 0, 0, width, height)
-    val histogram = IntArray(256)
-    for (pixel in pixels) {
-        if (pixel ushr 24 < 128) continue
-        val red = (pixel ushr 16) and 255
-        val green = (pixel ushr 8) and 255
-        val blue = pixel and 255
-        histogram[(54 * red + 183 * green + 19 * blue + 128) shr 8]++
-    }
-    return histogram
-}
-
-internal fun autoViewerAdjustment(histogram: IntArray): ViewerAdjustments {
-    val total = histogram.sum()
-    if (total == 0) return ViewerAdjustments.Original
-
-    fun percentile(fraction: Float): Float {
-        val rank = (fraction * (total - 1)).toInt()
-        var cumulative = 0
-        for (bin in histogram.indices) {
-            cumulative += histogram[bin]
-            if (cumulative > rank) return bin / 255f
-        }
-        return 1f
-    }
-
-    val low = percentile(0.05f)
-    val middle = percentile(0.50f)
-    val high = percentile(0.95f)
-    if (high - low < 0.04f || middle >= 0.46f) return ViewerAdjustments.Original
-
-    val gamma = (1f + (0.46f - middle) * 0.8f).coerceAtMost(1.24f)
-    val contrast = if (high - low < 0.35f && high < 0.72f) 1.08f else 1f
-    val headroom = 0.96f - ((high - 0.5f) * contrast + 0.5f)
-    val brightness = ((0.46f - middle) * 0.27f).coerceIn(0f, headroom.coerceIn(0f, 0.10f))
-    return ViewerAdjustments(brightness, contrast, gamma)
-}

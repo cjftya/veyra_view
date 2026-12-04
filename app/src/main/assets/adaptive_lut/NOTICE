@@ -1,0 +1,13 @@
+Image-Adaptive 3DLUT
+Hui Zeng, Jianrui Cai, Lida Li, Zisheng Cao, and Lei Zhang
+Learning Image-adaptive 3D Lookup Tables for High Performance Photo Enhancement in Real-time.
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 44(4), 2058–2073, 2022.
+
+Upstream: https://github.com/HuiZeng/Image-Adaptive-3DLUT
+Revision: b491f6df64a588864739a157db271e5c848e1805
+Assets: pretrained_models/sRGB/classifier.pth and pretrained_models/sRGB/LUTs.pth
+License: Apache License, Version 2.0 (see LICENSE).
+
+Veyra View converts the paired sRGB classifier to ONNX and serializes the three
+learned basis tables as little-endian float32 values. The model has no network
+dependency at runtime. Reproduce the conversion with scripts/convert_adaptive_lut.py.

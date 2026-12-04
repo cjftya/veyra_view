@@ -8,6 +8,7 @@ import android.graphics.drawable.Animatable as DrawableAnimatable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
+import android.os.SystemClock
 import android.util.Size as AndroidSize
 import android.view.Window
 import android.widget.ImageView
@@ -108,7 +109,6 @@ import com.core.veyraview.data.hasHdrEncoding
 import com.core.veyraview.ui.gallery.GalleryBackground
 import com.core.veyraview.ui.gallery.rememberGalleryThumbnail
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -275,38 +275,34 @@ private fun ViewerPage(
         val original = if (active && !item.cover.isVideo) {
             key(item.cover) {
                 produceState<Result<Drawable>?>(null) {
+                    val started = SystemClock.elapsedRealtime()
                     val decoded = decodeViewerImage(context.contentResolver, item.cover.uri)
+                    viewerEnhancementMetric("photo_ready_ms", SystemClock.elapsedRealtime() - started)
                     value = if (decoded != null) Result.success(decoded) else Result.failure(IllegalStateException())
                 }.value
             }
         } else null
         val drawable = original?.getOrNull()
         val video = if (active && item.cover.isVideo) rememberViewerVideo(item.cover.uri, muted) else null
+        val displayedBitmap = (drawable as? BitmapDrawable)?.bitmap ?: thumbnail
         val hdr = if (item.cover.isVideo) {
             video?.hdr == true
         } else {
-            val displayedBitmap = (drawable as? BitmapDrawable)?.bitmap ?: thumbnail
             Build.VERSION.SDK_INT >= 34 && displayedBitmap?.hasHdrEncoding() == true
         }
         if (active && !entering && hdr && !item.cover.isVideo) ViewerHdrPhotoWindow()
-        val automaticResult = if (active && Build.VERSION.SDK_INT >= 33 &&
-            adjustmentAvailable && adjustments.automatic
-        ) {
-            produceState<Result<ViewerAdjustments>?>(null, item.cover.uri) {
-                val position = if (item.cover.isVideo) video?.player?.currentPosition ?: 0L else null
-                value = try {
-                    Result.success(analyzeViewerAdjustment(context, item.cover.uri, position))
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    Result.failure(error)
-                }
-            }.value
-        } else {
-            null
-        }
-        val adjustmentEffect = if (active && adjustmentAvailable) {
-            rememberViewerAdjustmentEffect(adjustments.effective(automaticResult?.getOrNull()), hdr)
+        val colorKnown = if (item.cover.isVideo) video?.sdr != null else original != null
+        val sdr = if (item.cover.isVideo) video?.sdr == true else
+            !hdr && displayedBitmap?.isEnhancementSrgb() == true && drawable is BitmapDrawable
+        val unavailable = adjustments.algorithm.unavailable(item.cover.isVideo, sdr || !colorKnown)
+        val automaticResult = if (active && adjustmentAvailable) {
+            rememberEnhancementAnalysis(
+                uri = item.cover.uri,
+                video = video,
+                state = adjustments,
+                enabled = adjustments.automatic && unavailable == null &&
+                    (colorKnown || adjustments.algorithm == EnhancementAlgorithm.Legacy),
+            )
         } else null
         val adjustmentMaxHeight = maxHeight * 0.75f
         val originalOpacity by animateFloatAsState(
@@ -324,6 +320,24 @@ private fun ViewerPage(
             else -> item.aspectRatio
         }.takeIf { it.isFinite() && it > 0f } ?: 1f
         val fitted = viewerFit(viewport, aspect)
+        val adjustmentEffect = if (active && adjustmentAvailable) {
+            val adjustment = adjustments.effective(automaticResult?.getOrNull())
+            ViewerEnhancementMetrics(
+                video,
+                when {
+                    adjustments.original -> "Original"
+                    adjustment.auto != null -> adjustments.algorithm.name
+                    adjustment.manual != ViewerAdjustments.Original -> "Manual"
+                    else -> "Original"
+                },
+            )
+            key(item.cover.uri) {
+                rememberViewerAdjustmentEffect(
+                    adjustment, hdr, adjustments.algorithm.takeIf { video != null },
+                    fitted.width, fitted.height,
+                )
+            }
+        } else null
         val density = LocalDensity.current
         val currentViewport by rememberUpdatedState(viewport)
         val currentFit by rememberUpdatedState(fitted)
@@ -449,7 +463,10 @@ private fun ViewerPage(
                 enter = slideInVertically { it },
                 exit = slideOutVertically { it },
             ) {
-                ViewerAdjustmentPanel(adjustments, automaticResult, adjustmentMaxHeight, onCloseAdjustment)
+                ViewerAdjustmentPanel(
+                    adjustments, automaticResult, item.cover.isVideo, sdr || !colorKnown,
+                    adjustmentMaxHeight, onCloseAdjustment,
+                )
             }
         }
     }

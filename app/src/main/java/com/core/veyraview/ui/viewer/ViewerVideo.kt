@@ -1,6 +1,8 @@
 package com.core.veyraview.ui.viewer
 
+import android.graphics.Bitmap
 import android.net.Uri
+import android.os.SystemClock
 import android.view.TextureView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -62,12 +64,16 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.core.veyraview.R
 import kotlin.math.roundToLong
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
+internal data class VideoAnalysisPosition(val positionMs: Long = 0, val generation: Long = 0)
+
+@androidx.annotation.OptIn(UnstableApi::class)
 internal class ViewerVideoState {
     var player by mutableStateOf<ExoPlayer?>(null)
     var aspectRatio by mutableStateOf<Float?>(null)
@@ -75,9 +81,39 @@ internal class ViewerVideoState {
     var playing by mutableStateOf(false)
     var failed by mutableStateOf(false)
     var hdr by mutableStateOf(false)
+    var sdr by mutableStateOf<Boolean?>(null)
+    var ready by mutableStateOf(false)
+    var advancing by mutableStateOf(false)
+    var analysisPosition by mutableStateOf(VideoAnalysisPosition())
+    var texture by mutableStateOf<TextureView?>(null)
     var durationMs by mutableLongStateOf(0L)
     var positionMs by mutableLongStateOf(0L)
     var seekable by mutableStateOf(false)
+
+    private var lastDropCount = 0
+
+    fun sampleBitmap(size: Int): Bitmap? {
+        val view = texture?.takeIf { it.isAvailable } ?: return null
+        return try {
+            measureEnhancement("readback_$size") { view.getBitmap(size, size) }
+        } catch (error: IllegalStateException) {
+            viewerEnhancementFailure(error)
+            null
+        }
+    }
+
+    fun frameCounts(): Pair<Int, Int>? {
+        val counters = player?.videoDecoderCounters ?: return null
+        counters.ensureUpdated()
+        return counters.renderedOutputBufferCount to counters.droppedBufferCount
+    }
+
+    fun recentDroppedFrames(): Int {
+        val current = frameCounts()?.second ?: return 0
+        val drops = (current - lastDropCount).coerceAtLeast(0)
+        lastDropCount = current
+        return drops
+    }
 }
 
 @Composable
@@ -88,10 +124,14 @@ internal fun rememberViewerVideo(uri: Uri, muted: Boolean): ViewerVideoState {
     val currentMuted by rememberUpdatedState(muted)
 
     DisposableEffect(uri, lifecycle) {
+        val opened = SystemClock.elapsedRealtime()
         val player = ExoPlayer.Builder(context).build()
         player.volume = if (currentMuted) 0f else 1f
         val listener = object : Player.Listener {
-            override fun onRenderedFirstFrame() { state.rendered = true }
+            override fun onRenderedFirstFrame() {
+                if (!state.rendered) viewerEnhancementMetric("video_ready_ms", SystemClock.elapsedRealtime() - opened)
+                state.rendered = true
+            }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
@@ -100,17 +140,32 @@ internal fun rememberViewerVideo(uri: Uri, muted: Boolean): ViewerVideoState {
             }
 
             override fun onTracksChanged(tracks: Tracks) {
-                state.hdr = tracks.groups.any { group ->
-                    group.type == C.TRACK_TYPE_VIDEO && (0 until group.length).any track@{ index ->
-                        if (!group.isTrackSelected(index)) return@track false
-                        val transfer = group.getTrackFormat(index).colorInfo?.colorTransfer
-                        transfer == C.COLOR_TRANSFER_HLG || transfer == C.COLOR_TRANSFER_ST2084
-                    }
+                val group = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
+                if (group != null) {
+                    val index = (0 until group.length).first(group::isTrackSelected)
+                    val format = group.getTrackFormat(index)
+                    val color = format.colorInfo
+                    val transfer = color?.colorTransfer
+                    val wide = color?.colorSpace == C.COLOR_SPACE_BT2020
+                    state.hdr = transfer == C.COLOR_TRANSFER_HLG || transfer == C.COLOR_TRANSFER_ST2084
+                    state.sdr = !state.hdr && !wide && format.sampleMimeType != "video/dolby-vision"
+                }
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
+                    state.analysisPosition = VideoAnalysisPosition(newPosition.positionMs, state.analysisPosition.generation + 1)
                 }
             }
 
             override fun onEvents(player: Player, events: Player.Events) {
                 state.playing = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+                state.advancing = player.isPlaying
+                state.ready = player.playbackState == Player.STATE_READY
                 state.durationMs = player.duration.coerceAtLeast(0L)
                 state.positionMs = player.currentPosition.coerceAtLeast(0L)
                 state.seekable = player.isCurrentMediaItemSeekable
@@ -142,7 +197,15 @@ internal fun rememberViewerVideo(uri: Uri, muted: Boolean): ViewerVideoState {
 internal fun ViewerVideoSurface(video: ViewerVideoState, opacity: () -> Float) {
     val player = video.player ?: return
     AndroidView(
-        factory = { TextureView(it).also(player::setVideoTextureView) },
+        factory = {
+            TextureView(it).also { view ->
+                player.setVideoTextureView(view)
+                video.texture = view
+            }
+        },
+        onRelease = { view ->
+            if (video.texture === view) video.texture = null
+        },
         modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (video.rendered) opacity() else 0f },
     )
 }

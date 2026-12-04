@@ -44,4 +44,17 @@
     <string name="viewer_adjust_gamma">Gamma</string>
     <string name="viewer_adjust_analyzing">Analyzing…</string>
     <string name="viewer_adjust_auto_error">Auto adjustment is unavailable for this media.</string>
+    <string name="viewer_adjust_algorithm">Algorithm</string>
+    <string name="viewer_adjust_legacy">Legacy</string>
+    <string name="viewer_adjust_adaptive_gamma">Adaptive Gamma</string>
+    <string name="viewer_adjust_shadow_enhancement">Shadow Enhancement</string>
+    <string name="viewer_adjust_local_contrast">Local Contrast</string>
+    <string name="viewer_adjust_adaptive_lut">AI Adaptive 3D LUT</string>
+    <string name="viewer_adjust_strength">Auto Strength</string>
+    <string name="viewer_adjust_percentage">%1$d%%</string>
+    <string name="viewer_adjust_shadows">Shadows</string>
+    <string name="viewer_adjust_highlights">Highlights</string>
+    <string name="viewer_adjust_reset">Reset</string>
+    <string name="viewer_adjust_sdr_only">Available for SDR sRGB media</string>
+    <string name="viewer_adjust_image_only">Available for photos</string>
 </resources>
