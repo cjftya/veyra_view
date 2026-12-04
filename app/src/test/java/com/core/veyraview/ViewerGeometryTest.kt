@@ -1,0 +1,72 @@
+package com.core.veyraview
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.IntSize
+import com.core.veyraview.ui.viewer.ViewerDoubleTapScale
+import com.core.veyraview.ui.viewer.ViewerTransform
+import com.core.veyraview.ui.viewer.viewerDecodeSize
+import com.core.veyraview.ui.viewer.viewerThumbnailTransform
+import com.core.veyraview.ui.viewer.viewerFit
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ViewerGeometryTest {
+    private val viewport = Size(400f, 300f)
+
+    @Test
+    fun doubleTapKeepsTheTappedPointInPlaceAndResetClearsPan() {
+        val anchor = Offset(280f, 190f)
+        val zoomed = ViewerTransform().move(ViewerDoubleTapScale, anchor, Offset.Zero, viewport, viewport)
+
+        assertTrue(zoomed.isZoomed)
+        assertEquals(Offset(-120f, -60f), zoomed.offset)
+        assertEquals(ViewerTransform(), zoomed.move(1f, anchor, Offset.Zero, viewport, viewport))
+    }
+
+    @Test
+    fun draggingStaysWithinTheImageEdges() {
+        val transform = ViewerTransform().move(
+            2f, Offset(200f, 150f), Offset(900f, -900f), viewport, Size(400f, 100f),
+        )
+
+        assertEquals(Offset(200f, 0f), transform.offset)
+    }
+
+    @Test
+    fun entryStartsAtTheThumbnailCenterAndEndsAtTheFullImage() {
+        val source = Rect(290f, 40f, 390f, 120f)
+        val entry = viewerThumbnailTransform(source, viewport, Size(400f, 200f))
+
+        assertEquals(0.25f, entry.scale)
+        assertEquals(Offset(140f, -70f), entry.offset)
+        assertEquals(ViewerTransform(), entry.interpolate(ViewerTransform(), 1f))
+    }
+
+    @Test
+    fun doubleTapKeepsTheAnchorDuringTheAnimation() {
+        val initial = ViewerTransform()
+        val anchor = Offset(280f, 190f)
+        val target = initial.move(ViewerDoubleTapScale, anchor, Offset.Zero, viewport, viewport)
+        val halfway = initial.interpolate(target, 0.5f).bounded(viewport, viewport)
+
+        assertEquals(initial.move(1.75f, anchor, Offset.Zero, viewport, viewport), halfway)
+    }
+
+    @Test
+    fun fitKeepsPortraitAndLandscapeAspectRatios() {
+        assertEquals(Size(150f, 300f), viewerFit(viewport, 0.5f))
+        assertEquals(Size(400f, 200f), viewerFit(viewport, 2f))
+    }
+
+    @Test
+    fun decodeSizeRetainsResolutionWithinBudgetAndLimitsOversizeSources() {
+        assertEquals(IntSize(4000, 3000), viewerDecodeSize(4000, 3000, 16_000_000))
+        assertEquals(IntSize(4000, 4000), viewerDecodeSize(8000, 8000, 16_000_000))
+        assertEquals(IntSize(8192, 819), viewerDecodeSize(10_000, 1000, 16_000_000))
+        val reduced = viewerDecodeSize(12_001, 7999, 16_000_000)
+        assertTrue(reduced.width.toLong() * reduced.height <= 16_000_000)
+    }
+}

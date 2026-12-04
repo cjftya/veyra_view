@@ -89,7 +89,7 @@ private val TileGap = 16.dp
 private val GridHorizontalPadding = 16.dp
 private val MaxGalleryWidth = 480.dp
 private val ToolbarHeight = 64.dp
-private val FolderCoverDispatcher = Dispatchers.IO.limitedParallelism(2)
+internal val FolderCoverDispatcher = Dispatchers.IO.limitedParallelism(2)
 
 @Composable
 internal fun FolderScreen(

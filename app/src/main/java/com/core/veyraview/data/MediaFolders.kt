@@ -75,9 +75,15 @@ internal data class MediaRecency(
 
 internal data class FolderCover(val uri: Uri, val isVideo: Boolean, val recency: MediaRecency)
 
-internal data class AlbumMedia(val cover: FolderCover, val name: String, val aspectRatio: Float = 1f)
+internal data class AlbumMedia(
+    val cover: FolderCover,
+    val name: String,
+    val aspectRatio: Float = 1f,
+    val mimeType: String? = null,
+)
 
 private const val MaxCoverEdge = 2048
+private const val VideoThumbnailTimeUs = 0L
 private val newestCoverFirst = compareByDescending<FolderCover> { it.recency }.thenBy { it.uri.toString() }
 
 internal suspend fun readMediaFolders(context: Context, access: MediaAccess): List<MediaFolder> {
@@ -125,7 +131,7 @@ private suspend fun readMediaEntries(
     fun addCollection(volume: String, collection: Uri, isVideo: Boolean) {
         val hasOrientation = hasRelativePaths || !isVideo
         val projection = if (folderId == null) columns else {
-            val dimensions = columns + arrayOf(MediaColumns.WIDTH, MediaColumns.HEIGHT)
+            val dimensions = columns + arrayOf(MediaColumns.WIDTH, MediaColumns.HEIGHT, MediaColumns.MIME_TYPE)
             if (hasOrientation) dimensions + MediaStore.Images.ImageColumns.ORIENTATION else dimensions
         }
         resolver.query(collection, projection, selection, selectionArgs, null)?.use { cursor ->
@@ -148,14 +154,15 @@ private suspend fun readMediaEntries(
                 val ratio = if (folderId == null) 1f else {
                     val width = cursor.getInt(6)
                     val height = cursor.getInt(7)
-                    val rotation = if (hasOrientation) cursor.getInt(8) else 0
+                    val rotation = if (hasOrientation) cursor.getInt(9) else 0
                     when {
                         width <= 0 || height <= 0 -> 1f
                         rotation == 90 || rotation == 270 -> height.toFloat() / width
                         else -> width.toFloat() / height
                     }
                 }
-                onEntry(id, directory.substringAfterLast('/'), AlbumMedia(cover, cursor.getString(4).orEmpty(), ratio))
+                val mimeType = if (folderId == null) null else cursor.getString(8)
+                onEntry(id, directory.substringAfterLast('/'), AlbumMedia(cover, cursor.getString(4).orEmpty(), ratio, mimeType))
             }
         } ?: error("MediaStore collection is unavailable: $collection")
     }
@@ -189,12 +196,17 @@ private suspend fun readMediaEntries(
 }
 
 @Suppress("DEPRECATION")
-internal fun loadFolderCover(context: Context, cover: FolderCover, target: Size): Bitmap? {
+internal fun loadFolderCover(
+    context: Context,
+    cover: FolderCover,
+    target: Size,
+    onImageDecoded: ((mimeType: String, animated: Boolean) -> Unit)? = null,
+): Bitmap? {
     val resolver = context.contentResolver
     val bitmap = try {
         when {
-            cover.isVideo && Build.VERSION.SDK_INT >= 27 -> decodeVideoCover(context, cover.uri, target)
-            !cover.isVideo && Build.VERSION.SDK_INT >= 28 -> decodePhotoCover(resolver, cover.uri, target)
+            cover.isVideo -> decodeVideoCover(context, cover.uri, target)
+            Build.VERSION.SDK_INT >= 28 -> decodePhotoCover(resolver, cover.uri, target, onImageDecoded)
             else -> null
         }
     } catch (_: IOException) {
@@ -202,7 +214,7 @@ internal fun loadFolderCover(context: Context, cover: FolderCover, target: Size)
     } catch (_: RuntimeException) {
         null
     }
-    if (bitmap != null) return bitmap
+    if (bitmap != null || cover.isVideo) return bitmap
 
     if (Build.VERSION.SDK_INT >= 29) {
         val edge = maxOf(target.width, target.height).coerceIn(1, MaxCoverEdge)
@@ -210,37 +222,61 @@ internal fun loadFolderCover(context: Context, cover: FolderCover, target: Size)
     }
 
     val id = ContentUris.parseId(cover.uri)
-    return if (cover.isVideo) {
-        MediaStore.Video.Thumbnails.getThumbnail(resolver, id, MediaStore.Video.Thumbnails.MINI_KIND, null)
-    } else {
-        MediaStore.Images.Thumbnails.getThumbnail(resolver, id, MediaStore.Images.Thumbnails.MINI_KIND, null)
-    }
+    return MediaStore.Images.Thumbnails.getThumbnail(resolver, id, MediaStore.Images.Thumbnails.MINI_KIND, null)
 }
 
 @RequiresApi(28)
-private fun decodePhotoCover(resolver: ContentResolver, uri: Uri, target: Size): Bitmap =
-    ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+private fun decodePhotoCover(
+    resolver: ContentResolver,
+    uri: Uri,
+    target: Size,
+    onImageDecoded: ((mimeType: String, animated: Boolean) -> Unit)?,
+): Bitmap {
+    var mimeType: String? = null
+    var animated = false
+    val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+        if (onImageDecoded != null) {
+            mimeType = info.mimeType
+            animated = info.isAnimated
+        }
         val size = coverDecodeSize(info.size.width, info.size.height, target)
         decoder.setTargetSize(size.width, size.height)
     }
+    mimeType?.let { onImageDecoded?.invoke(it, animated) }
+    return bitmap
+}
 
-@RequiresApi(27)
 private fun decodeVideoCover(context: Context, uri: Uri, target: Size): Bitmap? {
     val retriever = MediaMetadataRetriever()
     try {
         retriever.setDataSource(context, uri)
-        val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
-        val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
-        if (width == null || height == null || width < 1 || height < 1) return null
-
-        val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
-        val size = if (rotation == "90" || rotation == "270") {
-            coverDecodeSize(height, width, target)
-        } else {
-            coverDecodeSize(width, height, target)
+        val frameOption = MediaMetadataRetriever.OPTION_CLOSEST
+        if (Build.VERSION.SDK_INT >= 27) {
+            val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+            val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+            val edge = if (width != null && height != null && width > 0 && height > 0) {
+                val size = if (rotation == "90" || rotation == "270") {
+                    coverDecodeSize(height, width, target)
+                } else {
+                    coverDecodeSize(width, height, target)
+                }
+                maxOf(size.width, size.height)
+            } else {
+                maxOf(target.width, target.height).coerceIn(1, MaxCoverEdge)
+            }
+            return retriever.getScaledFrameAtTime(VideoThumbnailTimeUs, frameOption, edge, edge)
         }
-        val edge = maxOf(size.width, size.height)
-        return retriever.getScaledFrameAtTime(-1L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, edge, edge)
+
+        val frame = retriever.getFrameAtTime(VideoThumbnailTimeUs, frameOption) ?: return null
+        val size = coverDecodeSize(frame.width, frame.height, target)
+        if (size.width == frame.width && size.height == frame.height) return frame
+
+        return try {
+            Bitmap.createScaledBitmap(frame, size.width, size.height, true)
+        } finally {
+            frame.recycle()
+        }
     } finally {
         retriever.release()
     }

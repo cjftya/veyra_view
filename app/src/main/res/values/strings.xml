@@ -24,4 +24,13 @@
         <item quantity="one">%1$,d item</item>
         <item quantity="other">%1$,d items</item>
     </plurals>
+    <string name="album_badge_gif">Animated GIF</string>
+    <string name="album_badge_animated_image">Animated image</string>
+    <string name="album_badge_motion_photo">Motion photo</string>
+    <string name="album_badge_raw">RAW image</string>
+    <string name="album_badge_hdr">HDR media</string>
+    <string name="viewer_back">Back to album</string>
+    <string name="viewer_play">Play video</string>
+    <string name="viewer_pause">Pause video</string>
+    <string name="viewer_load_error">Couldn’t open the original media.</string>
 </resources>

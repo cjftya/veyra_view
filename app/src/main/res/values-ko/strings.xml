@@ -1,3 +1,13 @@
 <resources>
     <string name="album_added_date">추가일 %1$s</string>
+    <string name="album_badge_gif">움직이는 GIF</string>
+    <string name="album_badge_animated_image">움직이는 이미지</string>
+    <string name="album_badge_motion_photo">모션 포토</string>
+    <string name="album_badge_raw">RAW 사진</string>
+    <string name="album_badge_hdr">HDR 미디어</string>
+    <string name="album_video">동영상</string>
+    <string name="viewer_back">앨범으로 돌아가기</string>
+    <string name="viewer_play">동영상 재생</string>
+    <string name="viewer_pause">동영상 일시정지</string>
+    <string name="viewer_load_error">원본 미디어를 열 수 없어요.</string>
 </resources>
