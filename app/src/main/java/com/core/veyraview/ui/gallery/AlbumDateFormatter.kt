@@ -5,7 +5,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.concurrent.TimeUnit
 
 internal class AlbumDateFormatter(locale: Locale) {
     private val zone = TimeZone.getTimeZone("Asia/Seoul")
@@ -22,10 +21,8 @@ internal class AlbumDateFormatter(locale: Locale) {
         timeFormat.timeZone = zone
     }
 
-    fun date(takenAtMillis: Long, addedAtSeconds: Long): String? {
-        val millis = takenAtMillis.takeIf { it > 0L } ?: TimeUnit.SECONDS.toMillis(addedAtSeconds)
-        return if (millis > 0L) dateFormat.format(Date(millis)) else null
-    }
+    fun date(millis: Long): String? =
+        if (millis > 0L) dateFormat.format(Date(millis)) else null
 
     fun time(takenAtMillis: Long): String? =
         if (takenAtMillis > 0L) timeFormat.format(Date(takenAtMillis)) else null

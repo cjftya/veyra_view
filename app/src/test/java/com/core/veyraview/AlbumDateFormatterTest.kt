@@ -1,5 +1,6 @@
 package com.core.veyraview
 
+import com.core.veyraview.data.MediaRecency
 import com.core.veyraview.ui.gallery.AlbumDateFormatter
 import java.time.Instant
 import java.util.Locale
@@ -15,18 +16,19 @@ class AlbumDateFormatterTest {
         val evening = Instant.parse("2026-12-03T10:24:00Z").toEpochMilli()
         val afterMidnight = Instant.parse("2026-12-03T15:05:00Z").toEpochMilli()
 
-        assertEquals("2026년 12월 3일", formatter.date(evening, 0L))
+        assertEquals("2026년 12월 3일", formatter.date(evening))
         assertEquals("오후 7시 24분", formatter.time(evening))
-        assertEquals("2026년 12월 4일", formatter.date(afterMidnight, 0L))
+        assertEquals("2026년 12월 4일", formatter.date(afterMidnight))
         assertEquals("오전 12시 5분", formatter.time(afterMidnight))
     }
 
     @Test
-    fun missingCaptureUsesTheAddedDateWithoutATime() {
-        val addedAt = Instant.parse("2026-12-03T15:05:00Z").epochSecond
+    fun missingCaptureUsesFileDateAndOmitsUnknownDates() {
+        val modifiedAt = Instant.parse("2026-12-03T15:05:00Z").epochSecond
+        val media = MediaRecency(modifiedAt = modifiedAt, addedAt = modifiedAt + 86_400L, id = 1L)
 
-        assertEquals("2026년 12월 4일", formatter.date(0L, addedAt))
-        assertNull(formatter.time(0L))
-        assertNull(formatter.date(0L, 0L))
+        assertEquals("2026년 12월 4일", formatter.date(media.albumDateMillis))
+        assertNull(formatter.time(media.takenAtMillis))
+        assertNull(formatter.date(media.copy(modifiedAt = 0L).albumDateMillis))
     }
 }

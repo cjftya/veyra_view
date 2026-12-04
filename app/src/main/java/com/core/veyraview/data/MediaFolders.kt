@@ -69,6 +69,9 @@ internal data class MediaRecency(
     private val creationTimeMillis: Long
         get() = takenAtMillis.takeIf { it > 0L } ?: TimeUnit.SECONDS.toMillis(addedAt.coerceAtLeast(0L))
 
+    val albumDateMillis: Long
+        get() = takenAtMillis.takeIf { it > 0L } ?: TimeUnit.SECONDS.toMillis(modifiedAt.coerceAtLeast(0L))
+
     override fun compareTo(other: MediaRecency): Int =
         compareValuesBy(this, other, { it.creationTimeMillis }, { it.addedAt }, { it.id })
 }
@@ -85,6 +88,11 @@ internal data class AlbumMedia(
 private const val MaxCoverEdge = 2048
 private const val VideoThumbnailTimeUs = 0L
 private val newestCoverFirst = compareByDescending<FolderCover> { it.recency }.thenBy { it.uri.toString() }
+internal val albumRecencyNewestFirst = compareByDescending<MediaRecency> { it.albumDateMillis }
+    .thenByDescending { it.addedAt }
+    .thenByDescending { it.id }
+private val newestAlbumMediaFirst = compareBy(albumRecencyNewestFirst) { media: AlbumMedia -> media.cover.recency }
+    .thenBy { it.cover.uri.toString() }
 
 internal suspend fun readMediaFolders(context: Context, access: MediaAccess): List<MediaFolder> {
     val folders = mutableMapOf<String, MediaFolder>()
@@ -100,7 +108,8 @@ internal suspend fun readMediaFolders(context: Context, access: MediaAccess): Li
 internal suspend fun readAlbumMedia(context: Context, access: MediaAccess, folderId: String): List<AlbumMedia> {
     val items = mutableListOf<AlbumMedia>()
     readMediaEntries(context, access, folderId) { _, _, media -> items.add(media) }
-    return items.sortedWith { first, second -> newestCoverFirst.compare(first.cover, second.cover) }
+    fillMissingCaptureDates(context, items)
+    return items.sortedWith(newestAlbumMediaFirst)
 }
 
 @Suppress("DEPRECATION")

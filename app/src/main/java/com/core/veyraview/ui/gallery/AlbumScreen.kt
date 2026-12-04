@@ -447,8 +447,8 @@ private fun AlbumScrollDate(recency: MediaRecency?, scrolling: Boolean, enabled:
     val locale = LocalConfiguration.current.locales[0]
     val formatter = remember(locale) { AlbumDateFormatter(locale) }
     val takenAt = recency?.takenAtMillis ?: 0L
-    val addedAt = recency?.addedAt ?: 0L
-    val date = remember(takenAt, addedAt, formatter) { formatter.date(takenAt, addedAt) }
+    val albumDate = recency?.albumDateMillis ?: 0L
+    val date = remember(albumDate, formatter) { formatter.date(albumDate) }
     val time = remember(takenAt, formatter) { formatter.time(takenAt) }
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(scrolling, enabled) {
@@ -463,7 +463,6 @@ private fun AlbumScrollDate(recency: MediaRecency?, scrolling: Boolean, enabled:
     }
 
     if (date == null) return
-    val dateLabel = if (time == null) stringResource(R.string.album_added_date, date) else date
     AnimatedVisibility(
         visible = enabled && visible,
         modifier = modifier,
@@ -472,7 +471,7 @@ private fun AlbumScrollDate(recency: MediaRecency?, scrolling: Boolean, enabled:
     ) {
         Text(
             text = buildAnnotatedString {
-                append(dateLabel)
+                append(date)
                 if (time != null) {
                     withStyle(SpanStyle(color = Color.White.copy(alpha = 0.72f))) { append("  ·  $time") }
                 }

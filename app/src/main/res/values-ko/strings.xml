@@ -1,5 +1,4 @@
 <resources>
-    <string name="album_added_date">추가일 %1$s</string>
     <string name="album_badge_gif">움직이는 GIF</string>
     <string name="album_badge_animated_image">움직이는 이미지</string>
     <string name="album_badge_motion_photo">모션 포토</string>
