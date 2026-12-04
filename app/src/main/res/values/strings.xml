@@ -32,4 +32,16 @@
     <string name="viewer_play">Play video</string>
     <string name="viewer_pause">Pause video</string>
     <string name="viewer_load_error">Couldn’t open the original media.</string>
+    <string name="viewer_mute">Mute video</string>
+    <string name="viewer_unmute">Unmute video</string>
+    <string name="viewer_seek">Playback position</string>
+    <string name="viewer_adjust">Adjust</string>
+    <string name="viewer_adjust_close">Close adjustments</string>
+    <string name="viewer_adjust_auto">Auto</string>
+    <string name="viewer_adjust_original">Original</string>
+    <string name="viewer_adjust_brightness">Brightness</string>
+    <string name="viewer_adjust_contrast">Contrast</string>
+    <string name="viewer_adjust_gamma">Gamma</string>
+    <string name="viewer_adjust_analyzing">Analyzing…</string>
+    <string name="viewer_adjust_auto_error">Auto adjustment is unavailable for this media.</string>
 </resources>

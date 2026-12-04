@@ -3,11 +3,10 @@ package com.core.veyraview
 import com.core.veyraview.ui.gallery.folderTileGroups
 import com.core.veyraview.ui.gallery.folderColumnCount
 import com.core.veyraview.ui.gallery.AlbumScrollPositions
-import com.core.veyraview.ui.gallery.AuroraField
-import com.core.veyraview.ui.gallery.auroraCell
 import com.core.veyraview.ui.gallery.albumRowCount
 import com.core.veyraview.ui.gallery.albumTileGroups
 import com.core.veyraview.ui.gallery.folderScrollStarts
+import com.core.veyraview.ui.gallery.galleryGradientPhase
 import com.core.veyraview.ui.gallery.GalleryTile
 import com.core.veyraview.ui.gallery.GalleryTileGroup
 import org.junit.Assert.assertEquals
@@ -26,39 +25,20 @@ class FolderTileLayoutTest {
 
         val folderStarts = folderScrollStarts(groups, toolbarHeight = 64, gap = 12) { it.rowCount * 112 - 12 }
         assertEquals(listOf(0L, 76L, 188L), folderStarts.toList())
+
         val largeAlbum = AlbumScrollPositions(List(25_000) { wide.copy(startIndex = it) }, 112, 12, 16, 100)
         val (lastGroup, endOffset) = largeAlbum.positionFor(1f)
         assertEquals(5_599_920L, largeAlbum.scrollOffsetAt(lastGroup, endOffset))
     }
 
     @Test
-    fun auroraRevisitingACellReproducesItsGeometryAfterLongOrReverseScrolls() {
-        val field = AuroraField(seed = 91843, fog = false)
-        fun sample(index: Long) = field.sprite(index).run {
-            listOf(variant.toFloat(), start, span, crossStart, crossSpan, opacity)
-        }
-        val initial = sample(2)
-        for (index in 0L..25_000L) sample(index)
-        for (index in 0L downTo -25_000L) sample(index)
-        assertEquals(initial, sample(2))
-        assertTrue((0L..24L).map(::sample).distinct().size > 20)
-    }
-
-    @Test
-    fun auroraPositionIsContinuousAcrossCellsInBothDirections() {
-        val field = AuroraField(seed = 63790, fog = true)
-        val interval = 320f
-        fun localLeft(index: Long, position: Double): Float {
-            val first = auroraCell(position, interval)
-            val phase = (position - first * interval.toDouble()).toFloat()
-            return ((index - first).toFloat() + field.sprite(index).start) * interval - phase
-        }
-        for (index in listOf(-50_000L, -1L, 0L, 1L, 50_000L)) {
-            val boundary = index * interval.toDouble()
-            assertEquals(index - 1, auroraCell(boundary - 0.125, interval))
-            assertEquals(index, auroraCell(boundary, interval))
-            assertEquals(0.25f, localLeft(index, boundary - 0.125) - localLeft(index, boundary + 0.125), 0.001f)
-        }
+    fun gradientPhaseTracksScrollInBothDirectionsAndWrapsAfterLongTravel() {
+        val period = 3000f
+        assertEquals(30f, galleryGradientPhase(100L, 1, period), 0.001f)
+        assertEquals(2970f, galleryGradientPhase(100L, -1, period), 0.001f)
+        assertEquals(2999.7f, galleryGradientPhase(99_999_999L, 1, period), 0.001f)
+        assertEquals(0f, galleryGradientPhase(100_000_000L, 1, period), 0.001f)
+        assertEquals(0.3f, galleryGradientPhase(100_000_001L, 1, period), 0.001f)
     }
 
     @Test

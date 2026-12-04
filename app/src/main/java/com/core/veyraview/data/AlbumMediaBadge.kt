@@ -44,7 +44,7 @@ internal fun loadAlbumThumbnail(context: Context, cover: FolderCover, size: Size
 }
 
 @RequiresApi(34)
-private fun Bitmap.hasHdrEncoding(): Boolean = hasGainmap() ||
+internal fun Bitmap.hasHdrEncoding(): Boolean = hasGainmap() ||
     colorSpace == ColorSpace.get(ColorSpace.Named.BT2020_HLG) ||
     colorSpace == ColorSpace.get(ColorSpace.Named.BT2020_PQ)
 

@@ -5,8 +5,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntSize
 import com.core.veyraview.ui.viewer.ViewerDoubleTapScale
+import com.core.veyraview.ui.viewer.ViewerEntryBounds
 import com.core.veyraview.ui.viewer.ViewerTransform
 import com.core.veyraview.ui.viewer.viewerDecodeSize
+import com.core.veyraview.ui.viewer.viewerEntryFrame
 import com.core.veyraview.ui.viewer.viewerThumbnailTransform
 import com.core.veyraview.ui.viewer.viewerFit
 import org.junit.Assert.assertEquals
@@ -36,13 +38,34 @@ class ViewerGeometryTest {
     }
 
     @Test
-    fun entryStartsAtTheThumbnailCenterAndEndsAtTheFullImage() {
+    fun returnTransformKeepsTheThumbnailCenter() {
         val source = Rect(290f, 40f, 390f, 120f)
         val entry = viewerThumbnailTransform(source, viewport, Size(400f, 200f))
 
         assertEquals(0.25f, entry.scale)
         assertEquals(Offset(140f, -70f), entry.offset)
         assertEquals(ViewerTransform(), entry.interpolate(ViewerTransform(), 1f))
+    }
+
+    @Test
+    fun entryStartsWithTheAlbumCropAndEndsAtTheViewerFit() {
+        val card = Rect(-30f, 40f, 70f, 140f)
+        val visible = Rect(0f, 40f, 70f, 140f)
+        val source = ViewerEntryBounds(card, visible)
+
+        val start = viewerEntryFrame(source, viewport, aspect = 2f, fraction = 0f)
+        assertEquals(Rect(-80f, 40f, 120f, 140f), start.image)
+        assertEquals(card, start.cardClip)
+        assertEquals(visible, start.visibleClip)
+
+        val moving = viewerEntryFrame(source, viewport, aspect = 2f, fraction = .5f)
+        assertEquals(Rect(-40f, 45f, 260f, 195f), moving.image)
+
+        val end = viewerEntryFrame(source, viewport, aspect = 2f, fraction = 1f)
+        val fit = Rect(0f, 50f, 400f, 250f)
+        assertEquals(fit, end.image)
+        assertEquals(fit, end.cardClip)
+        assertEquals(fit, end.visibleClip)
     }
 
     @Test

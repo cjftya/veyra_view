@@ -38,6 +38,29 @@ internal data class ViewerTransform(val scale: Float = ViewerBaseScale, val offs
     }
 }
 
+internal data class ViewerEntryBounds(val card: Rect, val visible: Rect) {
+    fun relativeTo(origin: Offset): ViewerEntryBounds =
+        ViewerEntryBounds(card.translate(-origin), visible.translate(-origin))
+}
+
+internal data class ViewerEntryFrame(val image: Rect, val cardClip: Rect, val visibleClip: Rect)
+
+internal fun viewerEntryFrame(source: ViewerEntryBounds, viewport: Size, aspect: Float, fraction: Float): ViewerEntryFrame {
+    val sourceWidth = maxOf(source.card.width, source.card.height * aspect)
+    val crop = centeredRect(source.card.center, Size(sourceWidth, sourceWidth / aspect))
+    val fit = centeredRect(Offset(viewport.width / 2, viewport.height / 2), viewerFit(viewport, aspect))
+    fun interpolate(start: Rect): Rect = Rect(
+        start.left + (fit.left - start.left) * fraction,
+        start.top + (fit.top - start.top) * fraction,
+        start.right + (fit.right - start.right) * fraction,
+        start.bottom + (fit.bottom - start.bottom) * fraction,
+    )
+    return ViewerEntryFrame(interpolate(crop), interpolate(source.card), interpolate(source.visible))
+}
+
+private fun centeredRect(center: Offset, size: Size): Rect =
+    Rect(center.x - size.width / 2, center.y - size.height / 2, center.x + size.width / 2, center.y + size.height / 2)
+
 internal fun viewerThumbnailTransform(source: Rect, viewport: Size, content: Size): ViewerTransform {
     if (content.isEmpty()) return ViewerTransform()
     val scale = minOf(source.width / content.width, source.height / content.height, 0.9f)

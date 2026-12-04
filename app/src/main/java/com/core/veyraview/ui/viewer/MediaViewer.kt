@@ -2,18 +2,24 @@ package com.core.veyraview.ui.viewer
 
 import android.app.Activity
 import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.drawable.Animatable as DrawableAnimatable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.util.Size as AndroidSize
+import android.view.Window
 import android.widget.ImageView
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -55,18 +61,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
@@ -78,6 +91,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -89,8 +104,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import com.core.veyraview.R
 import com.core.veyraview.data.AlbumMedia
+import com.core.veyraview.data.hasHdrEncoding
 import com.core.veyraview.ui.gallery.GalleryBackground
 import com.core.veyraview.ui.gallery.rememberGalleryThumbnail
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -115,7 +133,8 @@ internal fun MediaViewer(
     media: List<AlbumMedia>,
     startIndex: Int,
     preview: Bitmap?,
-    sourceBounds: Rect?,
+    sourceBounds: ViewerEntryBounds?,
+    onEntrySourceHiddenChange: (Boolean) -> Unit,
     returnTarget: ViewerReturnTarget?,
     onBack: (String?) -> Unit,
     onClosed: () -> Unit,
@@ -123,11 +142,19 @@ internal fun MediaViewer(
     val pager = rememberPagerState(initialPage = startIndex) { media.size }
     val settledUri = media.getOrNull(pager.settledPage)?.cover?.uri
     val gesture = remember(settledUri) { ViewerGesture() }
-    var controlsVisible by rememberSaveable { mutableStateOf(false) }
+    var controlsVisible by rememberSaveable {
+        mutableStateOf(media.getOrNull(startIndex)?.cover?.isVideo == true)
+    }
+    var muted by rememberSaveable { mutableStateOf(false) }
+    val adjustments = remember { ViewerAdjustmentState() }
+    var adjustmentOpen by remember { mutableStateOf(false) }
+    val adjustmentAvailable = Build.VERSION.SDK_INT >= 33 && LocalView.current.isHardwareAccelerated
     var closingUri by remember { mutableStateOf<String?>(null) }
     var closing by remember { mutableStateOf(false) }
     val close = {
-        if (!closing) {
+        if (adjustmentOpen) {
+            adjustmentOpen = false
+        } else if (!closing) {
             val uri = media.getOrNull(pager.currentPage)?.cover?.uri?.toString()
             closing = true
             closingUri = uri
@@ -138,9 +165,10 @@ internal fun MediaViewer(
     BackHandler(onBack = close)
 
     var rootOrigin by remember { mutableStateOf<Offset?>(null) }
-    val entry = remember { Animatable(if (sourceBounds == null) 1f else 0f) }
+    val entry = remember { Animatable(if (sourceBounds != null && preview != null) 0f else 1f) }
     val entering by remember { derivedStateOf { entry.value < 1f } }
-    val showControls = controlsVisible && !entering && !closing
+    val onEntryVisibilityChanged by rememberUpdatedState(onEntrySourceHiddenChange)
+    val showControls = (controlsVisible || adjustmentOpen) && !entering && !closing
     ViewerSystemBars(navigationVisible = showControls)
 
     val exit = remember { Animatable(0f) }
@@ -155,9 +183,16 @@ internal fun MediaViewer(
             onExitFinished()
         }
     }
-    LaunchedEffect(rootOrigin) {
-        if (rootOrigin != null && entry.value < 1f) {
-            entry.animateTo(1f, tween(360, easing = CubicBezierEasing(0.55f, 0f, 0.18f, 1f)))
+    val entryReady = rootOrigin != null
+    LaunchedEffect(entryReady) {
+        if (entryReady && entry.value < 1f) {
+            onEntryVisibilityChanged(true)
+            try {
+                withFrameNanos { }
+                entry.animateTo(1f, tween(360, easing = CubicBezierEasing(0.55f, 0f, 0.18f, 1f)))
+            } finally {
+                onEntryVisibilityChanged(false)
+            }
         }
     }
     Box(
@@ -169,7 +204,7 @@ internal fun MediaViewer(
             state = pager,
             modifier = Modifier.fillMaxSize(),
             key = { media[it].cover.uri.toString() },
-            userScrollEnabled = !entering && !closing && !gesture.transform.isZoomed &&
+            userScrollEnabled = !entering && !closing && !adjustmentOpen && !gesture.transform.isZoomed &&
                 !gesture.transforming && gesture.zoomTarget == null,
         ) { page ->
             val active = page == pager.settledPage
@@ -178,21 +213,29 @@ internal fun MediaViewer(
                 item = item,
                 preview = preview.takeIf { page == startIndex },
                 active = active,
-                canTransform = active && !entering && !closing && !pager.isScrollInProgress,
+                canTransform = active && !entering && !closing && !adjustmentOpen && !pager.isScrollInProgress,
                 gesture = gesture,
-                entryBounds = if (entering && page == startIndex) {
-                    rootOrigin?.let { sourceBounds?.translate(-it) }
-                } else null,
-                entryProgress = { entry.value },
+                entering = entering,
                 exitBounds = if (closing && item.cover.uri.toString() == closingUri) {
                     rootOrigin?.let { returnTarget?.bounds?.translate(-it) }
                 } else null,
                 exitProgress = { exit.value },
-                entryPending = entering && rootOrigin == null,
                 showOverlays = !entering && !closing,
                 controlsVisible = controlsVisible,
+                adjustments = adjustments,
+                adjustmentOpen = adjustmentOpen,
+                adjustmentAvailable = adjustmentAvailable,
+                onOpenAdjustment = { adjustmentOpen = true },
+                onCloseAdjustment = { adjustmentOpen = false },
+                muted = muted,
+                onToggleMute = { muted = !muted },
+                onShowControls = { controlsVisible = true },
                 onTap = { controlsVisible = !controlsVisible },
             )
+        }
+        val origin = rootOrigin
+        if (entering && origin != null && preview != null && sourceBounds != null) {
+            ViewerEntryImage(preview, sourceBounds.relativeTo(origin)) { entry.value }
         }
         if (showControls) {
             ViewerToolbar(pager.currentPage + 1, media.size, close, Modifier.align(Alignment.TopCenter))
@@ -207,13 +250,19 @@ private fun ViewerPage(
     active: Boolean,
     canTransform: Boolean,
     gesture: ViewerGesture,
-    entryBounds: Rect?,
-    entryProgress: () -> Float,
+    entering: Boolean,
     exitBounds: Rect?,
     exitProgress: () -> Float,
-    entryPending: Boolean,
     showOverlays: Boolean,
     controlsVisible: Boolean,
+    adjustments: ViewerAdjustmentState,
+    adjustmentOpen: Boolean,
+    adjustmentAvailable: Boolean,
+    onOpenAdjustment: () -> Unit,
+    onCloseAdjustment: () -> Unit,
+    muted: Boolean,
+    onToggleMute: () -> Unit,
+    onShowControls: () -> Unit,
     onTap: () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
@@ -232,9 +281,42 @@ private fun ViewerPage(
             }
         } else null
         val drawable = original?.getOrNull()
-        val video = if (active && item.cover.isVideo) rememberViewerVideo(item.cover.uri) else null
+        val video = if (active && item.cover.isVideo) rememberViewerVideo(item.cover.uri, muted) else null
+        val hdr = if (item.cover.isVideo) {
+            video?.hdr == true
+        } else {
+            val displayedBitmap = (drawable as? BitmapDrawable)?.bitmap ?: thumbnail
+            Build.VERSION.SDK_INT >= 34 && displayedBitmap?.hasHdrEncoding() == true
+        }
+        if (active && !entering && hdr && !item.cover.isVideo) ViewerHdrPhotoWindow()
+        val automaticResult = if (active && Build.VERSION.SDK_INT >= 33 &&
+            adjustmentAvailable && adjustments.automatic
+        ) {
+            produceState<Result<ViewerAdjustments>?>(null, item.cover.uri) {
+                val position = if (item.cover.isVideo) video?.player?.currentPosition ?: 0L else null
+                value = try {
+                    Result.success(analyzeViewerAdjustment(context, item.cover.uri, position))
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+            }.value
+        } else {
+            null
+        }
+        val adjustmentEffect = if (active && adjustmentAvailable) {
+            rememberViewerAdjustmentEffect(adjustments.effective(automaticResult?.getOrNull()), hdr)
+        } else null
+        val adjustmentMaxHeight = maxHeight * 0.75f
+        val originalOpacity by animateFloatAsState(
+            if (preview == null || !entering && (drawable != null || video?.rendered == true)) 1f else 0f,
+            animationSpec = tween(120),
+            label = "Viewer original handoff",
+        )
         val videoAspect = video?.aspectRatio
         val aspect = when {
+            preview != null && originalOpacity < 1f -> preview.width.toFloat() / preview.height
             videoAspect != null -> videoAspect
             drawable != null && drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0 ->
                 drawable.intrinsicWidth.toFloat() / drawable.intrinsicHeight
@@ -247,9 +329,6 @@ private fun ViewerPage(
         val currentFit by rememberUpdatedState(fitted)
         val currentOnTap by rememberUpdatedState(onTap)
         val scope = rememberCoroutineScope()
-        val entryTransform = remember(entryBounds, viewport, fitted) {
-            entryBounds?.let { viewerThumbnailTransform(it, viewport, fitted) } ?: DefaultViewerTransform
-        }
         val exitTransform = remember(exitBounds, viewport, fitted) {
             exitBounds?.let { viewerThumbnailTransform(it, viewport, fitted) }
         }
@@ -321,15 +400,12 @@ private fun ViewerPage(
             Box(
                 with(density) { Modifier.size(fitted.width.toDp(), fitted.height.toDp()) }
                     .graphicsLayer {
+                        renderEffect = adjustmentEffect
                         val current = if (active) gesture.transform else DefaultViewerTransform
                         val closingProgress = exitProgress()
-                        val transform = when {
-                            entryBounds != null -> entryTransform.interpolate(DefaultViewerTransform, entryProgress())
-                            exitTransform != null -> current.interpolate(exitTransform, closingProgress)
-                            else -> current
-                        }
+                        val transform = exitTransform?.let { current.interpolate(it, closingProgress) } ?: current
                         alpha = when {
-                            entryPending -> 0f
+                            entering -> 0f
                             exitTransform != null -> ((1f - closingProgress) / 0.25f).coerceAtMost(1f)
                             else -> 1f - closingProgress
                         }
@@ -340,20 +416,62 @@ private fun ViewerPage(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                when (drawable) {
-                    is BitmapDrawable -> ViewerBitmap(drawable.bitmap, item.name)
-                    null -> if (thumbnail != null) ViewerBitmap(thumbnail, item.name)
-                    else -> AnimatedViewerImage(drawable, item.name)
+                val originalVisible = originalOpacity >= 1f && (drawable != null || video?.rendered == true)
+                if (thumbnail != null && !originalVisible) ViewerBitmap(thumbnail, item.name)
+                if (drawable != null) {
+                    Box(Modifier.fillMaxSize().graphicsLayer { alpha = originalOpacity }) {
+                        if (drawable is BitmapDrawable) ViewerBitmap(drawable.bitmap, item.name)
+                        else AnimatedViewerImage(drawable, item.name)
+                    }
                 }
-                if (video != null) ViewerVideoSurface(video)
+                if (video != null) ViewerVideoSurface(video) { originalOpacity }
             }
             if (showOverlays) {
-                if (video != null) ViewerVideoControls(video, controlsVisible)
-                if (original?.isFailure == true || video?.failed == true) {
+                if (!adjustmentOpen) {
+                    if (video != null) {
+                        ViewerVideoControls(
+                            video, controlsVisible, muted, onToggleMute, onShowControls,
+                            onOpenAdjustment.takeIf { adjustmentAvailable },
+                        )
+                    } else if (active && !item.cover.isVideo && controlsVisible && adjustmentAvailable) {
+                        PhotoAdjustmentTrigger(onOpenAdjustment, Modifier.align(Alignment.BottomCenter))
+                    }
+                }
+                if (!adjustmentOpen && (original?.isFailure == true || video?.failed == true)) {
                     ViewerStatus(Modifier.align(Alignment.BottomCenter))
                 } else if (active && original == null && thumbnail == null && !item.cover.isVideo) {
                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp))
                 }
+            }
+            AnimatedVisibility(
+                visible = active && showOverlays && adjustmentOpen && adjustmentAvailable,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically { it },
+                exit = slideOutVertically { it },
+            ) {
+                ViewerAdjustmentPanel(adjustments, automaticResult, adjustmentMaxHeight, onCloseAdjustment)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ViewerEntryImage(bitmap: Bitmap, bounds: ViewerEntryBounds, progress: () -> Float) {
+    val image = remember(bitmap) { bitmap.asImageBitmap() }
+    val cardClip = remember { Path() }
+    Canvas(Modifier.fillMaxSize()) {
+        val fraction = progress()
+        val frame = viewerEntryFrame(bounds, size, image.width.toFloat() / image.height, fraction)
+        cardClip.reset()
+        cardClip.addRoundRect(RoundRect(frame.cardClip, CornerRadius(12.dp.toPx() * (1f - fraction))))
+        clipRect(frame.visibleClip.left, frame.visibleClip.top, frame.visibleClip.right, frame.visibleClip.bottom) {
+            clipPath(cardClip) {
+                drawImage(
+                    image,
+                    dstOffset = IntOffset(frame.image.left.roundToInt(), frame.image.top.roundToInt()),
+                    dstSize = IntSize(frame.image.width.roundToInt().coerceAtLeast(1), frame.image.height.roundToInt().coerceAtLeast(1)),
+                    filterQuality = FilterQuality.Low,
+                )
             }
         }
     }
@@ -432,11 +550,7 @@ private fun ViewerToolbar(position: Int, count: Int, onBack: () -> Unit, modifie
 @Composable
 private fun ViewerSystemBars(navigationVisible: Boolean) {
     val view = LocalView.current
-    val window = remember(view) {
-        generateSequence(view.context) { context ->
-            (context as? ContextWrapper)?.baseContext?.takeUnless { it === context }
-        }.filterIsInstance<Activity>().firstOrNull()?.window
-    }
+    val window = rememberViewerWindow()
     val status = WindowInsetsCompat.Type.statusBars()
     val nav = WindowInsetsCompat.Type.navigationBars()
     DisposableEffect(view, window) {
@@ -461,5 +575,26 @@ private fun ViewerSystemBars(navigationVisible: Boolean) {
     LaunchedEffect(view, navigationVisible) {
         val controller = ViewCompat.getWindowInsetsController(view) ?: return@LaunchedEffect
         if (navigationVisible) controller.show(nav) else controller.hide(nav)
+    }
+}
+
+@Composable
+private fun ViewerHdrPhotoWindow() {
+    if (Build.VERSION.SDK_INT < 34) return
+    val window = rememberViewerWindow() ?: return
+    DisposableEffect(window) {
+        val previousColorMode = window.colorMode
+        window.colorMode = ActivityInfo.COLOR_MODE_HDR
+        onDispose { window.colorMode = previousColorMode }
+    }
+}
+
+@Composable
+private fun rememberViewerWindow(): Window? {
+    val view = LocalView.current
+    return remember(view) {
+        generateSequence(view.context) { context ->
+            (context as? ContextWrapper)?.baseContext?.takeUnless { it === context }
+        }.filterIsInstance<Activity>().firstOrNull()?.window
     }
 }

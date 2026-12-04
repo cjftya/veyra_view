@@ -54,11 +54,15 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -77,7 +81,6 @@ import com.core.veyraview.data.loadFolderCover
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal val GalleryBackground = Color(0xFF101521)
 private val CardBackground = Color(0xFF242427)
 private val FolderCardShape = RoundedCornerShape(8.dp)
 private val FolderCardShadow = Shadow(
@@ -89,6 +92,16 @@ private val TileGap = 16.dp
 private val GridHorizontalPadding = 16.dp
 private val MaxGalleryWidth = 480.dp
 private val ToolbarHeight = 64.dp
+private val ToolbarLogoMonochrome = ColorFilter.colorMatrix(
+    ColorMatrix(
+        floatArrayOf(
+            0.102f, 0.343f, 0.035f, 0f, 132f,
+            0.102f, 0.343f, 0.035f, 0f, 132f,
+            0.102f, 0.343f, 0.035f, 0f, 132f,
+            0f, 0f, 0f, 1f, 0f,
+        ),
+    ),
+)
 internal val FolderCoverDispatcher = Dispatchers.IO.limitedParallelism(2)
 
 @Composable
@@ -107,22 +120,24 @@ internal fun FolderScreen(
 ) {
     val folders = result?.getOrNull().orEmpty()
     val safePadding = WindowInsets.safeDrawing.asPaddingValues()
-    val topPadding = safePadding.calculateTopPadding()
-    val bottomPadding = safePadding.calculateBottomPadding()
+    val layoutDirection = LocalLayoutDirection.current
     val toolbar: @Composable () -> Unit = {
         FolderToolbar(access, onRequestAccess, onOpenSettings, onRefresh)
     }
 
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(GalleryBackground)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
     ) {
-        val twoColumnWidth = minOf(maxWidth, MaxGalleryWidth, (maxHeight - topPadding - bottomPadding).coerceAtLeast(0.dp))
+        val availableWidth = (maxWidth - safePadding.calculateLeftPadding(layoutDirection) -
+            safePadding.calculateRightPadding(layoutDirection)).coerceAtLeast(0.dp)
+        val availableHeight = (maxHeight - safePadding.calculateTopPadding() -
+            safePadding.calculateBottomPadding()).coerceAtLeast(0.dp)
+        val twoColumnWidth = minOf(availableWidth, MaxGalleryWidth, availableHeight)
         val cell = ((twoColumnWidth - GridHorizontalPadding * 2 - TileGap) / 2).coerceAtLeast(0.dp)
         val columnCount = with(LocalDensity.current) {
             folderColumnCount(
-                availableWidth = maxWidth.roundToPx(),
+                availableWidth = availableWidth.roundToPx(),
                 twoColumnWidth = twoColumnWidth.roundToPx(),
                 cell = cell.roundToPx(),
                 gap = TileGap.roundToPx(),
@@ -140,16 +155,17 @@ internal fun FolderScreen(
                 previousColumnCount = previousColumnCount,
                 onColumnCountChanged = onColumnCountChanged,
                 contentPadding = PaddingValues(
-                    top = topPadding,
-                    bottom = bottomPadding + 16.dp,
+                    top = safePadding.calculateTopPadding(),
+                    bottom = safePadding.calculateBottomPadding() + 16.dp,
                 ),
                 toolbar = toolbar,
                 sharedCard = sharedCard,
                 onOpenFolder = onOpenFolder,
             )
         } else {
+            Spacer(Modifier.matchParentSize().galleryParallax(horizontal = false) { 0L })
             Column(
-                Modifier.widthIn(max = galleryWidth).fillMaxSize().padding(top = topPadding, bottom = bottomPadding),
+                Modifier.windowInsetsPadding(WindowInsets.safeDrawing).widthIn(max = galleryWidth).fillMaxSize(),
             ) {
                 toolbar()
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
@@ -164,7 +180,7 @@ internal fun FolderScreen(
         }
         if (folders.isNotEmpty()) {
             Spacer(
-                Modifier.fillMaxWidth().height(topPadding + 28.dp).drawWithCache {
+                Modifier.fillMaxWidth().height(safePadding.calculateTopPadding() + 28.dp).drawWithCache {
                     val fadeDistance = 56.dp.toPx()
                     val gradient = Brush.verticalGradient(
                         0f to Color.Black.copy(alpha = 0.82f),
@@ -245,14 +261,14 @@ private fun FolderGrid(
                 }
             }
         }
-        Spacer(
-            Modifier.widthIn(max = galleryWidth).fillMaxSize().galleryParallax(horizontal = false) {
-                scrollStarts.getOrNull(state.firstVisibleItemIndex)?.plus(state.firstVisibleItemScrollOffset) ?: 0L
-            },
-        )
+        val backgroundScrollOffset = remember(state, scrollStarts) {
+            { scrollStarts.getOrNull(state.firstVisibleItemIndex)?.plus(state.firstVisibleItemScrollOffset) ?: 0L }
+        }
+        Spacer(Modifier.matchParentSize().galleryParallax(horizontal = false, scrollOffset = backgroundScrollOffset))
         LazyColumn(
             state = state,
-            modifier = Modifier.widthIn(max = galleryWidth).fillMaxSize(),
+            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .widthIn(max = galleryWidth).fillMaxSize(),
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(TileGap),
         ) {
@@ -298,11 +314,12 @@ private fun FolderToolbar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = stringResource(R.string.gallery_folders),
-            modifier = Modifier.semantics { heading() },
-            color = Color.White,
-            style = MaterialTheme.typography.headlineSmall,
+        Image(
+            painter = painterResource(R.drawable.folder_toolbar_logo),
+            contentDescription = stringResource(R.string.app_name),
+            modifier = Modifier.size(width = 40.dp, height = 30.dp).semantics { heading() },
+            contentScale = ContentScale.Fit,
+            colorFilter = ToolbarLogoMonochrome,
         )
         Box {
             IconButton(

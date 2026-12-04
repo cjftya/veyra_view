@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -77,6 +79,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -94,6 +97,7 @@ import com.core.veyraview.data.MediaFolder
 import com.core.veyraview.data.MediaRecency
 import com.core.veyraview.data.readAlbumMedia
 import com.core.veyraview.ui.viewer.MediaViewer
+import com.core.veyraview.ui.viewer.ViewerEntryBounds
 import com.core.veyraview.ui.viewer.ViewerReturnTarget
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
@@ -127,13 +131,15 @@ internal fun AlbumScreen(
     var selectedUri by rememberSaveable(folder.id) { mutableStateOf<String?>(null) }
     var viewerUri by rememberSaveable(folder.id) { mutableStateOf<String?>(null) }
     var viewerPreview by remember(folder.id) { mutableStateOf<Bitmap?>(null) }
-    var viewerSourceBounds by remember(folder.id) { mutableStateOf<Rect?>(null) }
+    var viewerSourceBounds by remember(folder.id) { mutableStateOf<ViewerEntryBounds?>(null) }
+    var viewerEntrySourceHidden by remember(folder.id) { mutableStateOf(false) }
     var returnToUri by remember(folder.id) { mutableStateOf<String?>(null) }
     var returnTarget by remember(folder.id) { mutableStateOf<ViewerReturnTarget?>(null) }
     val closeViewer = {
         viewerUri = null
         viewerPreview = null
         viewerSourceBounds = null
+        viewerEntrySourceHidden = false
         returnToUri = null
         returnTarget = null
     }
@@ -180,6 +186,7 @@ internal fun AlbumScreen(
                     },
                     returnToUri = returnToUri,
                     openingUri = viewerUri,
+                    hideOpeningCard = viewerEntrySourceHidden,
                     onReturnPositioned = { returnTarget = ViewerReturnTarget(it) },
                     onBack = onBack,
                 )
@@ -190,6 +197,7 @@ internal fun AlbumScreen(
                     startIndex = viewerIndex,
                     preview = viewerPreview,
                     sourceBounds = viewerSourceBounds,
+                    onEntrySourceHiddenChange = { viewerEntrySourceHidden = it },
                     returnTarget = returnTarget,
                     onBack = { visibleUri ->
                         if (visibleUri == null) {
@@ -204,7 +212,7 @@ internal fun AlbumScreen(
         }
     } else {
         BackHandler(enabled = active, onBack = onBack)
-        Column(Modifier.fillMaxSize().background(GalleryBackground).safeDrawingPadding()) {
+        Column(Modifier.fillMaxSize().galleryParallax(horizontal = true) { 0L }.safeDrawingPadding()) {
             AlbumToolbar(title = title, position = "", onBack = onBack)
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 when {
@@ -247,25 +255,32 @@ private fun AlbumMosaic(
     selectedUri: String?,
     onSelection: (String) -> Unit,
     sharedCard: @Composable (String, Modifier) -> Modifier,
-    onOpenMedia: (AlbumMedia, Bitmap?, Rect?) -> Unit,
+    onOpenMedia: (AlbumMedia, Bitmap?, ViewerEntryBounds?) -> Unit,
     returnToUri: String?,
     openingUri: String?,
+    hideOpeningCard: Boolean,
     onReturnPositioned: (Rect?) -> Unit,
     onBack: () -> Unit,
 ) {
     val coverIndex = remember(media, folder.cover.uri) { media.indexOfFirst { it.cover.uri == folder.cover.uri } }
     val albumInsets = WindowInsets.safeDrawing.union(WindowInsets.systemBarsIgnoringVisibility)
-    BoxWithConstraints(Modifier.fillMaxSize().background(GalleryBackground).windowInsetsPadding(albumInsets)) {
-        val showFastScroll = showPosition && media.size >= FastScrollMinimumItems && maxHeight >= 212.dp
+    val insetPadding = albumInsets.asPaddingValues()
+    val layoutDirection = LocalLayoutDirection.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val availableWidth = (maxWidth - insetPadding.calculateLeftPadding(layoutDirection) -
+            insetPadding.calculateRightPadding(layoutDirection)).coerceAtLeast(0.dp)
+        val availableHeight = (maxHeight - insetPadding.calculateTopPadding() -
+            insetPadding.calculateBottomPadding()).coerceAtLeast(0.dp)
+        val showFastScroll = showPosition && media.size >= FastScrollMinimumItems && availableHeight >= 212.dp
         val footerHeight = if (showFastScroll) AlbumFastScrollHeight else 0.dp
-        val bodyHeight = maxHeight - AlbumToolbarHeight - footerHeight
-        val preferredEdge = minOf(maxWidth * 0.42f, (bodyHeight * 0.84f - AlbumGap) / 2, 248.dp)
+        val bodyHeight = availableHeight - AlbumToolbarHeight - footerHeight
+        val preferredEdge = minOf(availableWidth * 0.42f, (bodyHeight * 0.84f - AlbumGap) / 2, 248.dp)
             .coerceAtLeast(0.dp)
         val density = LocalDensity.current
         val edgePx = with(density) { preferredEdge.roundToPx() }
         val gapPx = with(density) { AlbumGap.roundToPx() }
         val rows = with(density) {
-            albumRowCount((maxHeight - AlbumToolbarHeight).roundToPx(), footerHeight.roundToPx(), edgePx, gapPx, media.size)
+            albumRowCount((availableHeight - AlbumToolbarHeight).roundToPx(), footerHeight.roundToPx(), edgePx, gapPx, media.size)
         }
         val groups = remember(media, rows) { albumTileGroups(media.map { it.aspectRatio }, rows) }
         val anchor = remember(media, rows) {
@@ -276,8 +291,9 @@ private fun AlbumMosaic(
         val gap = with(density) { gapPx.toDp() }
         val gridHeight = with(density) { (rows * pitchPx - gapPx).toDp() }
         val paddingPx = with(density) { AlbumSidePadding.roundToPx() }
-        val positions = remember(groups, pitchPx, gapPx, paddingPx, constraints.maxWidth) {
-            AlbumScrollPositions(groups, pitchPx, gapPx, paddingPx, constraints.maxWidth)
+        val viewportWidth = with(density) { availableWidth.roundToPx() }
+        val positions = remember(groups, pitchPx, gapPx, paddingPx, viewportWidth) {
+            AlbumScrollPositions(groups, pitchPx, gapPx, paddingPx, viewportWidth)
         }
         val (firstGroup, firstOffset) = remember(positions, anchor) { positions.startFor(anchor) }
         val listState = key(rows) { rememberLazyListState(firstGroup, firstOffset) }
@@ -312,7 +328,6 @@ private fun AlbumMosaic(
             derivedStateOf { albumVisibleItems(listState.layoutInfo, groups, pitchPx, gapPx, anchor) }
         }
         val scope = rememberCoroutineScope()
-        val backgroundScrub = remember(listState, scope) { GalleryParallaxScrub(scope) }
         var closingViewport by remember { mutableStateOf<AlbumVisibleItems?>(null) }
         val requestBack: () -> Unit = {
             if (active && closingViewport == null) {
@@ -340,7 +355,11 @@ private fun AlbumMosaic(
             }
         }
 
-        Column(Modifier.fillMaxSize()) {
+        val backgroundScrollOffset = remember(listState, positions) {
+            { positions.scrollOffsetAt(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) }
+        }
+        Spacer(Modifier.matchParentSize().galleryParallax(horizontal = true, scrollOffset = backgroundScrollOffset))
+        Column(Modifier.fillMaxSize().windowInsetsPadding(albumInsets)) {
             AlbumToolbar(
                 title = title,
                 position = when {
@@ -355,9 +374,7 @@ private fun AlbumMosaic(
                 onBack = requestBack,
             )
             Box(
-                Modifier.fillMaxWidth().weight(1f).galleryParallax(horizontal = true, scrub = backgroundScrub) {
-                    positions.scrollOffsetAt(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
-                },
+                Modifier.fillMaxWidth().weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
                 LazyRow(
@@ -377,12 +394,15 @@ private fun AlbumMosaic(
                                 val size = with(density) { Size(width.roundToPx(), height.roundToPx()) }
                                 val placement = Modifier.offset(pitch * tile.column, pitch * tile.row)
                                 key(item.cover.uri) {
+                                    val uri = remember(item.cover.uri) { item.cover.uri.toString() }
                                     val card = if (index == sharedIndex) {
                                         sharedCard(folder.id, placement)
                                     } else {
                                         placement.graphicsLayer { alpha = otherCardAlpha.value }
                                     }
-                                    val uri = remember(item.cover.uri) { item.cover.uri.toString() }
+                                    val visibility = if (hideOpeningCard && uri == openingUri) {
+                                        Modifier.graphicsLayer { alpha = 0f }
+                                    } else Modifier
                                     DisposableEffect(cardCoordinates, uri) {
                                         onDispose { cardCoordinates.remove(uri) }
                                     }
@@ -391,7 +411,7 @@ private fun AlbumMosaic(
                                         size = size,
                                         preview = coverPreview.takeIf { index == coverIndex },
                                         keepPreview = !entered,
-                                        modifier = card.size(width, height),
+                                        modifier = card.size(width, height).then(visibility),
                                         onPositioned = { cardCoordinates[uri] = it },
                                         onOpen = if (entered && showPosition && active && closingViewport == null) {
                                             { thumbnail, bounds -> onOpenMedia(item, thumbnail, bounds) }
@@ -423,15 +443,6 @@ private fun AlbumMosaic(
                                 enabled = active && closingViewport == null,
                                 isTouching = fastScrollTouching,
                                 onTouchChange = { fastScrollTouching = it },
-                                onSeekStarted = {
-                                    backgroundScrub.begin(
-                                        positions.scrollOffsetAt(
-                                            listState.firstVisibleItemIndex,
-                                            listState.firstVisibleItemScrollOffset,
-                                        ),
-                                    )
-                                },
-                                onSeekFinished = backgroundScrub::finish,
                                 modifier = Modifier.graphicsLayer { alpha = otherCardAlpha.value },
                             )
                         }
@@ -493,8 +504,6 @@ private fun AlbumFastScrollFooter(
     enabled: Boolean,
     isTouching: Boolean,
     onTouchChange: (Boolean) -> Unit,
-    onSeekStarted: () -> Unit,
-    onSeekFinished: () -> Unit,
     modifier: Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -520,7 +529,6 @@ private fun AlbumFastScrollFooter(
         finishDrag = scope.launch {
             withFrameNanos { }
             scrubValue = null
-            onSeekFinished()
         }
     }
     AlbumFastScrollBar(
@@ -534,7 +542,6 @@ private fun AlbumFastScrollFooter(
         },
         onValueChange = { value ->
             finishDrag?.cancel()
-            if (scrubValue == null) onSeekStarted()
             scrubValue = value
             val (group, offset) = positions.positionFor(value)
             listState.requestScrollToItem(group, offset)
@@ -620,7 +627,7 @@ private fun AlbumCard(
     keepPreview: Boolean,
     modifier: Modifier,
     onPositioned: (LayoutCoordinates) -> Unit,
-    onOpen: ((Bitmap?, Rect?) -> Unit)?,
+    onOpen: ((Bitmap?, ViewerEntryBounds?) -> Unit)?,
 ) {
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val decoded = rememberAlbumThumbnail(media.cover, size)
@@ -629,7 +636,7 @@ private fun AlbumCard(
         coordinates = it
         onPositioned(it)
     }
-    Box(if (onOpen == null) card else card.clickable { onOpen(thumbnail, coordinates.visibleBounds()) }) {
+    Box(if (onOpen == null) card else card.clickable { onOpen(thumbnail, coordinates.entryBounds()) }) {
         if (thumbnail != null) {
             Image(
                 thumbnail.asImageBitmap(),
@@ -644,3 +651,11 @@ private fun AlbumCard(
 
 private fun LayoutCoordinates?.visibleBounds(): Rect? =
     this?.takeIf { it.isAttached }?.boundsInRoot()?.takeUnless { it.isEmpty }
+
+private fun LayoutCoordinates?.entryBounds(): ViewerEntryBounds? {
+    val coordinates = this ?: return null
+    val visible = coordinates.visibleBounds() ?: return null
+    val origin = coordinates.localToRoot(Offset.Zero)
+    val size = coordinates.size
+    return ViewerEntryBounds(Rect(origin.x, origin.y, origin.x + size.width, origin.y + size.height), visible)
+}

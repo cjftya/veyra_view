@@ -9,4 +9,16 @@
     <string name="viewer_play">동영상 재생</string>
     <string name="viewer_pause">동영상 일시정지</string>
     <string name="viewer_load_error">원본 미디어를 열 수 없어요.</string>
+    <string name="viewer_mute">동영상 음소거</string>
+    <string name="viewer_unmute">동영상 음소거 해제</string>
+    <string name="viewer_seek">재생 위치</string>
+    <string name="viewer_adjust">조정</string>
+    <string name="viewer_adjust_close">조정 닫기</string>
+    <string name="viewer_adjust_auto">자동</string>
+    <string name="viewer_adjust_original">원본</string>
+    <string name="viewer_adjust_brightness">밝기</string>
+    <string name="viewer_adjust_contrast">대비</string>
+    <string name="viewer_adjust_gamma">감마</string>
+    <string name="viewer_adjust_analyzing">분석 중…</string>
+    <string name="viewer_adjust_auto_error">이 미디어는 자동 보정을 사용할 수 없어요.</string>
 </resources>

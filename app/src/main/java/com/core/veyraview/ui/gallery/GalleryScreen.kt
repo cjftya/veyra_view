@@ -13,7 +13,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -28,6 +27,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.core.veyraview.data.AlbumMedia
 import com.core.veyraview.data.FolderCover
@@ -39,6 +39,8 @@ import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+internal val GalleryBackground = Color(0xFF181818)
 
 private const val FolderTransitionMillis = 350
 
@@ -109,7 +111,7 @@ internal fun GalleryScreen(
     }
 
     BackHandler(enabled = openingFolder != null) { openingFolder = null }
-    SharedTransitionLayout(Modifier.fillMaxSize().background(GalleryBackground)) {
+    SharedTransitionLayout(Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = openedFolder,
             transitionSpec = {

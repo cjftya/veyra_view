@@ -5,20 +5,44 @@ import android.view.TextureView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -26,17 +50,23 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import com.core.veyraview.R
+import kotlin.math.roundToLong
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 internal class ViewerVideoState {
     var player by mutableStateOf<ExoPlayer?>(null)
@@ -44,16 +74,22 @@ internal class ViewerVideoState {
     var rendered by mutableStateOf(false)
     var playing by mutableStateOf(false)
     var failed by mutableStateOf(false)
+    var hdr by mutableStateOf(false)
+    var durationMs by mutableLongStateOf(0L)
+    var positionMs by mutableLongStateOf(0L)
+    var seekable by mutableStateOf(false)
 }
 
 @Composable
-internal fun rememberViewerVideo(uri: Uri): ViewerVideoState {
+internal fun rememberViewerVideo(uri: Uri, muted: Boolean): ViewerVideoState {
     val context = LocalContext.current
     val lifecycle = LocalView.current.findViewTreeLifecycleOwner()?.lifecycle
     val state = remember(uri, lifecycle) { ViewerVideoState() }
+    val currentMuted by rememberUpdatedState(muted)
 
     DisposableEffect(uri, lifecycle) {
         val player = ExoPlayer.Builder(context).build()
+        player.volume = if (currentMuted) 0f else 1f
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() { state.rendered = true }
 
@@ -63,8 +99,21 @@ internal fun rememberViewerVideo(uri: Uri): ViewerVideoState {
                 }
             }
 
+            override fun onTracksChanged(tracks: Tracks) {
+                state.hdr = tracks.groups.any { group ->
+                    group.type == C.TRACK_TYPE_VIDEO && (0 until group.length).any track@{ index ->
+                        if (!group.isTrackSelected(index)) return@track false
+                        val transfer = group.getTrackFormat(index).colorInfo?.colorTransfer
+                        transfer == C.COLOR_TRANSFER_HLG || transfer == C.COLOR_TRANSFER_ST2084
+                    }
+                }
+            }
+
             override fun onEvents(player: Player, events: Player.Events) {
                 state.playing = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+                state.durationMs = player.duration.coerceAtLeast(0L)
+                state.positionMs = player.currentPosition.coerceAtLeast(0L)
+                state.seekable = player.isCurrentMediaItemSeekable
             }
 
             override fun onPlayerError(error: PlaybackException) { state.failed = true }
@@ -83,35 +132,160 @@ internal fun rememberViewerVideo(uri: Uri): ViewerVideoState {
             player.release()
         }
     }
+    LaunchedEffect(state.player, muted) {
+        state.player?.volume = if (muted) 0f else 1f
+    }
     return state
 }
 
 @Composable
-internal fun ViewerVideoSurface(video: ViewerVideoState) {
+internal fun ViewerVideoSurface(video: ViewerVideoState, opacity: () -> Float) {
     val player = video.player ?: return
     AndroidView(
         factory = { TextureView(it).also(player::setVideoTextureView) },
-        modifier = Modifier.fillMaxSize().alpha(if (video.rendered) 1f else 0f),
+        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (video.rendered) opacity() else 0f },
     )
 }
 
 @Composable
-internal fun ViewerVideoControls(video: ViewerVideoState, controlsVisible: Boolean) {
+internal fun ViewerVideoControls(
+    video: ViewerVideoState,
+    controlsVisible: Boolean,
+    muted: Boolean,
+    onToggleMute: () -> Unit,
+    onShowControls: () -> Unit,
+    onOpenAdjustment: (() -> Unit)?,
+) {
     val player = video.player ?: return
-    if (video.failed || (video.playing && !controlsVisible)) return
+    if (video.failed) return
 
-    val label = stringResource(if (video.playing) R.string.viewer_pause else R.string.viewer_play)
-    IconButton(
-        onClick = {
-            if (video.playing) player.pause() else {
-                if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
-                player.play()
-            }
-        },
-        modifier = Modifier.size(52.dp).background(Color.Black.copy(alpha = 0.65f), CircleShape)
-            .semantics { contentDescription = label },
+    Box(Modifier.fillMaxSize()) {
+        if (controlsVisible) {
+            VideoTransportBar(video, player, muted, onToggleMute, onOpenAdjustment, Modifier.align(Alignment.BottomCenter))
+        } else if (!video.playing) {
+            VideoPlayButton(
+                playing = false,
+                onClick = {
+                    onShowControls()
+                    toggleVideoPlayback(player)
+                },
+                modifier = Modifier.align(Alignment.Center).size(52.dp)
+                    .background(Color.Black.copy(alpha = 0.65f), CircleShape),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VideoTransportBar(
+    video: ViewerVideoState,
+    player: ExoPlayer,
+    muted: Boolean,
+    onToggleMute: () -> Unit,
+    onOpenAdjustment: (() -> Unit)?,
+    modifier: Modifier,
+) {
+    var scrubFraction by remember(player) { mutableStateOf<Float?>(null) }
+    val duration = video.durationMs
+    val position = scrubFraction?.let { (it.toDouble() * duration).roundToLong() } ?: video.positionMs
+    val fraction = if (duration > 0L) (position.toDouble() / duration).toFloat().coerceIn(0f, 1f) else 0f
+    val seekLabel = stringResource(R.string.viewer_seek)
+    val muteLabel = stringResource(if (muted) R.string.viewer_unmute else R.string.viewer_mute)
+
+    LaunchedEffect(player, video.playing) {
+        while (isActive) {
+            video.positionMs = player.currentPosition.coerceAtLeast(0L)
+            if (!video.playing) break
+            delay(250L)
+        }
+    }
+
+    val canSeek = video.seekable && duration > 0L
+    val elapsed = videoTime(if (duration > 0L) position.coerceIn(0L, duration) else position)
+    val total = if (duration > 0L) videoTime(duration) else "–:––"
+
+    val background = remember { Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))) }
+    Box(
+        modifier.fillMaxWidth().background(background)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
+        contentAlignment = Alignment.BottomCenter,
     ) {
-        if (video.playing) {
+        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp)) {
+            Slider(
+                value = fraction,
+                onValueChange = { scrubFraction = it },
+                onValueChangeFinished = {
+                    val requestedFraction = scrubFraction
+                    if (requestedFraction != null && canSeek) {
+                        val target = (requestedFraction.toDouble() * duration).roundToLong()
+                        player.seekTo(target)
+                        video.positionMs = target
+                    }
+                    scrubFraction = null
+                },
+                enabled = canSeek,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = seekLabel },
+                thumb = {
+                    Box(Modifier.size(10.dp).background(Color.White.copy(alpha = if (canSeek) 1f else 0.42f), CircleShape))
+                },
+                track = { TimelineTrack(fraction, canSeek) },
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(elapsed, color = Color.White, style = MaterialTheme.typography.labelMedium)
+                Text(total, color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.labelMedium)
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                VideoPlayButton(
+                    playing = video.playing,
+                    onClick = { toggleVideoPlayback(player) },
+                    modifier = Modifier.size(48.dp).background(Color.White.copy(alpha = 0.14f), CircleShape),
+                )
+                Spacer(Modifier.weight(1f))
+                if (onOpenAdjustment != null) ViewerAdjustButton(onOpenAdjustment)
+                IconButton(
+                    onClick = onToggleMute,
+                    modifier = Modifier.semantics { contentDescription = muteLabel },
+                ) {
+                    val icon = if (muted) R.drawable.ic_viewer_volume_off else R.drawable.ic_viewer_volume_on
+                    Image(painterResource(icon), contentDescription = null, modifier = Modifier.size(24.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimelineTrack(progress: Float, enabled: Boolean) {
+    Canvas(Modifier.fillMaxWidth().height(3.dp)) {
+        val end = progress * size.width
+        val corners = CornerRadius(size.height * 0.5f)
+        drawRoundRect(Color.White.copy(alpha = 0.32f), cornerRadius = corners)
+        if (enabled && end > 0f) {
+            val left = if (layoutDirection == LayoutDirection.Rtl) size.width - end else 0f
+            drawRoundRect(Color.White, Offset(left, 0f), Size(end, size.height), corners)
+        }
+    }
+}
+
+private fun toggleVideoPlayback(player: ExoPlayer) {
+    if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
+        player.pause()
+    } else {
+        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
+        player.play()
+    }
+}
+
+@Composable
+private fun VideoPlayButton(playing: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val label = stringResource(if (playing) R.string.viewer_pause else R.string.viewer_play)
+    IconButton(onClick, modifier.semantics { contentDescription = label }) {
+        if (playing) {
             Canvas(Modifier.size(24.dp)) {
                 val bar = size.width * 0.18f
                 val height = size.height * 0.65f
@@ -122,4 +296,13 @@ internal fun ViewerVideoControls(video: ViewerVideoState, controlsVisible: Boole
             Image(painterResource(R.drawable.ic_media_video), contentDescription = null, modifier = Modifier.size(26.dp))
         }
     }
+}
+
+private fun videoTime(positionMs: Long): String {
+    val seconds = positionMs / 1000
+    val minutes = seconds / 60
+    val secondPart = (seconds % 60).toString().padStart(2, '0')
+    if (minutes < 60) return "$minutes:$secondPart"
+    val minutePart = (minutes % 60).toString().padStart(2, '0')
+    return "${minutes / 60}:$minutePart:$secondPart"
 }
