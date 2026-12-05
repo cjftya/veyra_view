@@ -228,12 +228,13 @@ internal fun loadFolderCover(
     context: Context,
     cover: FolderCover,
     target: Size,
+    onVideoDuration: ((Long) -> Unit)? = null,
     onImageDecoded: ((mimeType: String, animated: Boolean) -> Unit)? = null,
 ): Bitmap? {
     val resolver = context.contentResolver
     val bitmap = try {
         when {
-            cover.isVideo -> decodeVideoCover(context, cover.uri, target)
+            cover.isVideo -> decodeVideoCover(context, cover.uri, target, onVideoDuration)
             Build.VERSION.SDK_INT >= 28 -> decodePhotoCover(resolver, cover.uri, target, onImageDecoded)
             else -> null
         }
@@ -274,10 +275,19 @@ private fun decodePhotoCover(
     return bitmap
 }
 
-private fun decodeVideoCover(context: Context, uri: Uri, target: Size): Bitmap? {
+private fun decodeVideoCover(
+    context: Context,
+    uri: Uri,
+    target: Size,
+    onDuration: ((Long) -> Unit)?,
+): Bitmap? {
     val retriever = MediaMetadataRetriever()
     try {
         retriever.setDataSource(context, uri)
+        if (onDuration != null) {
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                ?.takeIf { it > 0L }?.let(onDuration)
+        }
         val frameOption = MediaMetadataRetriever.OPTION_CLOSEST
         if (Build.VERSION.SDK_INT >= 27) {
             val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()

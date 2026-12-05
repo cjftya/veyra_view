@@ -67,6 +67,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.core.veyraview.R
+import com.core.veyraview.ui.formatVideoTime
 import kotlin.math.roundToLong
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -265,8 +266,8 @@ private fun VideoTransportBar(
     }
 
     val canSeek = video.seekable && duration > 0L
-    val elapsed = videoTime(if (duration > 0L) position.coerceIn(0L, duration) else position)
-    val total = if (duration > 0L) videoTime(duration) else "–:––"
+    val elapsed = formatVideoTime(if (duration > 0L) position.coerceIn(0L, duration) else position)
+    val total = if (duration > 0L) formatVideoTime(duration) else "–:––"
 
     val background = remember { Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))) }
     Box(
@@ -359,13 +360,4 @@ private fun VideoPlayButton(playing: Boolean, onClick: () -> Unit, modifier: Mod
             Image(painterResource(R.drawable.ic_media_video), contentDescription = null, modifier = Modifier.size(26.dp))
         }
     }
-}
-
-private fun videoTime(positionMs: Long): String {
-    val seconds = positionMs / 1000
-    val minutes = seconds / 60
-    val secondPart = (seconds % 60).toString().padStart(2, '0')
-    if (minutes < 60) return "$minutes:$secondPart"
-    val minutePart = (minutes % 60).toString().padStart(2, '0')
-    return "${minutes / 60}:$minutePart:$secondPart"
 }

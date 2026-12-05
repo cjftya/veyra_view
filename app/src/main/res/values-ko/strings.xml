@@ -13,6 +13,7 @@
     <string name="viewer_unmute">동영상 음소거 해제</string>
     <string name="viewer_seek">재생 위치</string>
     <string name="viewer_adjust">조정</string>
+    <string name="viewer_adjust_options">보정 옵션</string>
     <string name="viewer_adjust_close">조정 닫기</string>
     <string name="viewer_adjust_auto">자동</string>
     <string name="viewer_adjust_original">원본</string>

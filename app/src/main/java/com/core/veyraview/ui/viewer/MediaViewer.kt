@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -95,6 +96,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -307,7 +309,6 @@ private fun ViewerPage(
                     (colorKnown || adjustments.algorithm == EnhancementAlgorithm.Legacy),
             )
         } else null
-        val adjustmentMaxHeight = maxHeight * 0.75f
         val originalOpacity by animateFloatAsState(
             if (preview == null || !entering && (drawable != null || video?.rendered == true)) 1f else 0f,
             animationSpec = tween(120),
@@ -468,7 +469,7 @@ private fun ViewerPage(
                     }
                 }
                 if (!adjustmentOpen && (original?.isFailure == true || video?.failed == true)) {
-                    ViewerStatus(Modifier.align(Alignment.BottomCenter))
+                    ViewerStatus(Modifier.align(Alignment.Center))
                 } else if (active && original == null && thumbnail == null && !item.cover.isVideo) {
                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp))
                 }
@@ -481,7 +482,7 @@ private fun ViewerPage(
             ) {
                 ViewerAdjustmentPanel(
                     adjustments, automaticResult, item.cover.isVideo, sdr || !colorKnown,
-                    adjustmentMaxHeight, onCloseAdjustment,
+                    onCloseAdjustment,
                 )
             }
         }
@@ -546,9 +547,13 @@ private fun AnimatedViewerImage(drawable: Drawable, name: String) {
 internal fun ViewerStatus(modifier: Modifier = Modifier) {
     Text(
         stringResource(R.string.viewer_load_error),
-        modifier = modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(20.dp),
+        modifier = modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 20.dp)
+            .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         color = Color.White,
         style = MaterialTheme.typography.bodyMedium,
+        textAlign = TextAlign.Center,
     )
 }
 

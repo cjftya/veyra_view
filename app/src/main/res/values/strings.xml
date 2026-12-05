@@ -36,6 +36,7 @@
     <string name="viewer_unmute">Unmute video</string>
     <string name="viewer_seek">Playback position</string>
     <string name="viewer_adjust">Adjust</string>
+    <string name="viewer_adjust_options">Adjustment options</string>
     <string name="viewer_adjust_close">Close adjustments</string>
     <string name="viewer_adjust_auto">Auto</string>
     <string name="viewer_adjust_original">Original</string>

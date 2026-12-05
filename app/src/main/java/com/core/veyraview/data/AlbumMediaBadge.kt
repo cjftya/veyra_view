@@ -19,7 +19,12 @@ import org.xmlpull.v1.XmlPullParserException
 
 internal enum class AlbumMediaBadge { VIDEO, GIF, ANIMATED_IMAGE, MOTION_PHOTO, RAW, HDR }
 
-internal data class AlbumThumbnail(val bitmap: Bitmap?, val badge: AlbumMediaBadge?, val hdr: Boolean)
+internal data class AlbumThumbnail(
+    val bitmap: Bitmap?,
+    val badge: AlbumMediaBadge?,
+    val hdr: Boolean,
+    val videoDurationMs: Long? = null,
+)
 
 private const val CameraNamespace = "http://ns.google.com/photos/1.0/camera/"
 private const val ContainerNamespace = "http://ns.google.com/photos/1.0/container/"
@@ -34,13 +39,14 @@ internal fun imageFormatBadge(mimeType: String, animated: Boolean): AlbumMediaBa
 
 internal fun loadAlbumThumbnail(context: Context, cover: FolderCover, size: Size): AlbumThumbnail {
     var badge = if (cover.isVideo) AlbumMediaBadge.VIDEO else null
+    var videoDurationMs: Long? = null
     val bitmap = readMediaMetadata {
-        loadFolderCover(context, cover, size) { mimeType, animated ->
+        loadFolderCover(context, cover, size, onVideoDuration = { videoDurationMs = it }) { mimeType, animated ->
             badge = imageFormatBadge(mimeType, animated)
         }
     }
     val hdr = !cover.isVideo && bitmap != null && Build.VERSION.SDK_INT >= 34 && bitmap.hasHdrEncoding()
-    return AlbumThumbnail(bitmap, badge, hdr)
+    return AlbumThumbnail(bitmap, badge, hdr, videoDurationMs)
 }
 
 @RequiresApi(34)

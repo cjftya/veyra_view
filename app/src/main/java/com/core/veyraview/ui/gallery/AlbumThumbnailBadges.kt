@@ -6,17 +6,22 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.core.veyraview.R
 import com.core.veyraview.data.AlbumMedia
@@ -26,6 +31,7 @@ import com.core.veyraview.data.FolderCover
 import com.core.veyraview.data.canContainMotionPhoto
 import com.core.veyraview.data.loadAlbumThumbnail
 import com.core.veyraview.data.readExtraAlbumBadge
+import com.core.veyraview.ui.formatVideoTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -83,8 +89,40 @@ internal fun AlbumThumbnailBadges(media: AlbumMedia, thumbnail: AlbumThumbnail?,
     if (primary == null && !hdr) return
 
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (primary != null) AlbumBadgeIcon(primary)
+        val duration = thumbnail?.videoDurationMs
+        if (primary == AlbumMediaBadge.VIDEO && duration != null) {
+            VideoDurationBadge(duration)
+        } else if (primary != null) {
+            AlbumBadgeIcon(primary)
+        }
         if (hdr) AlbumBadgeIcon(AlbumMediaBadge.HDR)
+    }
+}
+
+private val AlbumBadgeBackground = Color.Black.copy(alpha = 0.64f)
+private val AlbumBadgeShape = RoundedCornerShape(7.dp)
+
+@Composable
+private fun VideoDurationBadge(durationMs: Long) {
+    Row(
+        Modifier.heightIn(min = 30.dp)
+            .background(AlbumBadgeBackground, AlbumBadgeShape)
+            .padding(start = 3.dp, end = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Image(
+            painterResource(R.drawable.ic_media_video),
+            contentDescription = stringResource(R.string.album_video),
+            modifier = Modifier.size(24.dp),
+        )
+        Text(
+            formatVideoTime(durationMs),
+            color = Color.White,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -102,7 +140,7 @@ private fun AlbumBadgeIcon(badge: AlbumMediaBadge) {
         painter = painterResource(icon),
         contentDescription = stringResource(label),
         modifier = Modifier.size(30.dp)
-            .background(Color.Black.copy(alpha = 0.64f), RoundedCornerShape(7.dp))
+            .background(AlbumBadgeBackground, AlbumBadgeShape)
             .padding(3.dp),
     )
 }
