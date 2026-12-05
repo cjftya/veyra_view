@@ -111,6 +111,8 @@ private val AlbumSidePadding = 16.dp
 private val AlbumToolbarHeight = 64.dp
 private val AlbumFastScrollHeight = 60.dp
 private const val FastScrollMinimumItems = 12
+private const val FastScrollPageRequestIntervalMillis = 100L
+private const val FastScrollThumbnailDelayMillis = 64L
 private const val AlbumScrollOverlayHoldMillis = 1200L
 internal const val AlbumScrollOverlayFadeInMillis = 140
 internal const val AlbumScrollOverlayFadeOutMillis = 180
@@ -418,9 +420,14 @@ private fun AlbumMosaic(
                     val uri = window.item(viewport.first)?.cover?.uri?.toString()
                     AlbumViewport(viewport, listState.firstVisibleItemScrollOffset, uri, scrubValue != null, pendingSeek)
                 }.collect { (viewport, offset, uri, scrubbing, seeking) ->
-                    if (scrubbing || (seeking != null && seeking !in viewport.first..viewport.last) || closingViewport != null) {
+                    if (closingViewport != null) return@collect
+                    if (scrubbing) {
+                        window.request(viewport.closest, 0, viewport.first, viewport.last)
+                        // In between requests, snapshotFlow keeps track of the latest viewport.
+                        delay(FastScrollPageRequestIntervalMillis)
                         return@collect
                     }
+                    if (seeking != null && seeking !in viewport.first..viewport.last) return@collect
                     if (seeking != null) pendingSeek = null
                     val direction = viewport.closest.compareTo(previous)
                     window.request(viewport.closest, direction, viewport.first, viewport.last)
@@ -493,7 +500,7 @@ private fun AlbumMosaic(
                                         size = size,
                                         preview = coverPreview.takeIf { index == coverIndex },
                                         keepPreview = !entered,
-                                        loadThumbnail = !fastScrollTouching,
+                                        fastScrolling = fastScrollTouching,
                                         modifier = card.then(visibility),
                                         onPositioned = { cardCoordinates[uri] = it },
                                         onOpen = if (entered && showPosition && active && closingViewport == null) {
@@ -534,10 +541,7 @@ private fun AlbumMosaic(
                                 },
                                 visible = scrollOverlaysVisible,
                                 enabled = scrollOverlaysEnabled,
-                                onScrub = { progress ->
-                                    if (progress != null) window.pause()
-                                    scrubValue = progress
-                                },
+                                onScrub = { progress -> scrubValue = progress },
                                 onSeek = { progress ->
                                     val rank = positions.previewIndex(progress)
                                     val (group, offset) = positions.positionFor(progress)
@@ -618,7 +622,7 @@ private fun AlbumFastScrollFooter(
                 onScrub(scrollProgress)
             } else {
                 finishDrag = scope.launch {
-                    // Slider delivers its commit separately. A cancelled gesture only clears the preview.
+                    // Slider delivers its final value separately from the pointer ending.
                     withFrameNanos { }
                     scrubValue = null
                     onScrub(null)
@@ -629,6 +633,8 @@ private fun AlbumFastScrollFooter(
             finishDrag?.cancel()
             scrubValue = value
             onScrub(value)
+            val (group, offset) = positions.positionFor(value)
+            listState.requestScrollToItem(group, offset)
         },
         onValueChangeFinished = {
             finishDrag?.cancel()
@@ -723,13 +729,13 @@ private fun AlbumCard(
     size: Size,
     preview: Bitmap?,
     keepPreview: Boolean,
-    loadThumbnail: Boolean,
+    fastScrolling: Boolean,
     modifier: Modifier,
     onPositioned: (LayoutCoordinates) -> Unit,
     onOpen: ((Bitmap?, ViewerEntryBounds?) -> Unit)?,
 ) {
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val decoded = rememberAlbumThumbnail(media.cover, size, enabled = loadThumbnail)
+    val decoded = rememberAlbumThumbnail(media.cover, size, if (fastScrolling) FastScrollThumbnailDelayMillis else 0L)
     val thumbnail = if (keepPreview) preview ?: decoded?.bitmap else decoded?.bitmap ?: preview
     val card = modifier.clip(AlbumCardShape).background(Color(0xFF222225)).onGloballyPositioned {
         coordinates = it
@@ -744,7 +750,7 @@ private fun AlbumCard(
                 contentScale = ContentScale.Crop,
             )
         }
-        AlbumThumbnailBadges(media, decoded, Modifier.align(Alignment.BottomEnd).padding(8.dp), loadThumbnail)
+        AlbumThumbnailBadges(media, decoded, Modifier.align(Alignment.BottomEnd).padding(8.dp), loadMetadata = !fastScrolling)
     }
 }
 

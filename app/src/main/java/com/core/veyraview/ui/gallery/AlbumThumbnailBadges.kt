@@ -41,11 +41,12 @@ private val extraBadges = LruCache<FolderCover, ExtraBadge>(256)
 private data class ExtraBadge(val value: AlbumMediaBadge?)
 
 @Composable
-internal fun rememberAlbumThumbnail(cover: FolderCover, size: Size, enabled: Boolean = true): AlbumThumbnail? {
+internal fun rememberAlbumThumbnail(cover: FolderCover, size: Size, decodeDelayMillis: Long): AlbumThumbnail? {
     val context = LocalContext.current
     return key(cover, size) {
-        produceState<AlbumThumbnail?>(null, enabled) {
-            if (enabled && value == null && size.width > 0 && size.height > 0) {
+        produceState<AlbumThumbnail?>(null, decodeDelayMillis) {
+            if (value == null && size.width > 0 && size.height > 0) {
+                delay(decodeDelayMillis)
                 value = withContext(FolderCoverDispatcher) { loadAlbumThumbnail(context, cover, size) }
             }
         }.value

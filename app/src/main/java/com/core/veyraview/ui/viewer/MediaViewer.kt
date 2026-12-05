@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -761,36 +762,39 @@ internal fun Modifier.viewerControlBackground(): Modifier =
 @Composable
 private fun ViewerToolbar(position: Int, count: Int, onBack: () -> Unit, modifier: Modifier) {
     val label = stringResource(R.string.viewer_back)
+    val controlHeight = 36.dp
     Row(
         modifier.fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-            .padding(horizontal = 8.dp),
+            .padding(start = 8.dp, top = 8.dp, end = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(
             onClick = onBack,
             modifier = Modifier.size(48.dp)
-                .viewerControlBackground()
                 .semantics { contentDescription = label },
         ) {
-            Canvas(Modifier.size(24.dp)) {
-                val rtl = layoutDirection == LayoutDirection.Rtl
-                val left = size.width * 0.2f
-                val right = size.width - left
-                val tip = if (rtl) right else left
-                val wing = if (rtl) size.width * 0.55f else size.width * 0.45f
-                val stroke = 2.dp.toPx()
-                drawLine(Color.White, Offset(left, center.y), Offset(right, center.y), stroke, StrokeCap.Round)
-                drawLine(Color.White, Offset(tip, center.y), Offset(wing, size.height * 0.25f), stroke, StrokeCap.Round)
-                drawLine(Color.White, Offset(tip, center.y), Offset(wing, size.height * 0.75f), stroke, StrokeCap.Round)
+            Box(Modifier.size(controlHeight).viewerControlBackground(), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.size(24.dp)) {
+                    val rtl = layoutDirection == LayoutDirection.Rtl
+                    val left = size.width * 0.2f
+                    val right = size.width - left
+                    val tip = if (rtl) right else left
+                    val wing = if (rtl) size.width * 0.55f else size.width * 0.45f
+                    val stroke = 2.dp.toPx()
+                    drawLine(Color.White, Offset(left, center.y), Offset(right, center.y), stroke, StrokeCap.Round)
+                    drawLine(Color.White, Offset(tip, center.y), Offset(wing, size.height * 0.25f), stroke, StrokeCap.Round)
+                    drawLine(Color.White, Offset(tip, center.y), Offset(wing, size.height * 0.75f), stroke, StrokeCap.Round)
+                }
             }
         }
-        Text(
-            stringResource(R.string.album_position, position, count),
-            modifier = Modifier.viewerControlBackground().padding(horizontal = 12.dp, vertical = 6.dp),
-            color = Color.White,
-        )
+        Box(
+            Modifier.heightIn(min = controlHeight).viewerControlBackground().padding(horizontal = 12.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(stringResource(R.string.album_position, position, count), color = Color.White)
+        }
     }
 }
 

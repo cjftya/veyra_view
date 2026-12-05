@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -149,7 +150,7 @@ class AlbumPagingTest {
     }
 
     @Test
-    fun fastScrollDragReleasesAtADistantAlbumPosition() {
+    fun fastScrollDragMovesTheAlbumBeforeReleaseAndKeepsTheDestination() {
         val name = "VeyraScrub-${UUID.randomUUID()}"
         val path = "DCIM/$name/"
         val count = 415
@@ -173,8 +174,17 @@ class AlbumPagingTest {
             }
             val slider = context.getString(R.string.album_fast_scroll)
             compose.waitUntilExactlyOneExists(hasContentDescription(slider), 5_000)
+            val scrollAxis = SemanticsProperties.HorizontalScrollAxisRange
+            val album = compose.onNode(SemanticsMatcher.keyIsDefined(scrollAxis))
+            val beforeDrag = album.fetchSemanticsNode().config[scrollAxis].value()
             compose.onNodeWithContentDescription(slider).performTouchInput {
-                swipe(Offset(width * 0.14f, height / 2f), Offset(width * 0.91f, height / 2f))
+                down(Offset(width * 0.14f, height / 2f))
+                moveTo(Offset(width * 0.91f, height / 2f))
+            }
+            try {
+                compose.waitUntil(5_000) { album.fetchSemanticsNode().config[scrollAxis].value() > beforeDrag + 20f }
+            } finally {
+                compose.onRoot().performTouchInput { up() }
             }
             compose.waitUntil(8_000) {
                 val text = compose.onNode(position).fetchSemanticsNode().config[SemanticsProperties.Text].first().text
