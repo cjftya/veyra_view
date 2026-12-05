@@ -24,11 +24,13 @@ import com.core.veyraview.ui.theme.VeyraViewTheme
 
 class MainActivity : ComponentActivity() {
     private val refresh = mutableIntStateOf(0)
+    private val albumRefresh = mutableIntStateOf(0)
     private val mediaHandler = Handler(Looper.getMainLooper())
     private val refreshMedia = Runnable { refresh.intValue++ }
     private var observedAccess: MediaAccess? = null
     private val mediaObserver = object : ContentObserver(mediaHandler) {
         override fun onChange(selfChange: Boolean) {
+            albumRefresh.intValue++
             mediaHandler.removeCallbacks(refreshMedia)
             mediaHandler.postDelayed(refreshMedia, 250L)
         }
@@ -36,7 +38,7 @@ class MainActivity : ComponentActivity() {
     private val requestPermissions = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) {
-        refresh.intValue++
+        refreshNow()
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) observeMediaChanges()
     }
 
@@ -54,10 +56,11 @@ class MainActivity : ComponentActivity() {
             VeyraViewTheme(darkTheme = true, dynamicColor = false) {
                 GalleryScreen(
                     refreshToken = refresh.intValue,
+                    albumRefreshToken = albumRefresh.intValue,
                     access = mediaAccess(this),
                     onRequestAccess = { requestPermissions.launch(mediaPermissions()) },
                     onOpenSettings = { AppSettingsActivity.open(this) },
-                    onRefresh = { refresh.intValue++ },
+                    onRefresh = ::refreshNow,
                 )
             }
         }
@@ -65,7 +68,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        refresh.intValue++
+        refreshNow()
         observeMediaChanges()
     }
 
@@ -74,6 +77,11 @@ class MainActivity : ComponentActivity() {
         mediaHandler.removeCallbacks(refreshMedia)
         observedAccess = null
         super.onPause()
+    }
+
+    private fun refreshNow() {
+        refresh.intValue++
+        albumRefresh.intValue++
     }
 
     private fun observeMediaChanges() {

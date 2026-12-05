@@ -98,22 +98,15 @@ internal suspend fun readMediaFolders(context: Context, access: MediaAccess): Li
     return folders.values.sortedWith(compareBy<MediaFolder, String>(Collator.getInstance()) { it.name }.thenBy { it.id })
 }
 
-internal suspend fun readAlbumMedia(context: Context, access: MediaAccess, folderId: String): List<AlbumMedia> {
-    val items = mutableListOf<AlbumMedia>()
-    readMediaWithCaptureDates(context, access, folderId) { _, _, media -> items.add(media) }
-    return items.sortedWith(compareBy(albumCoverNewestFirst) { it.cover })
-}
-
 private data class MediaEntry(val folderId: String, val folderName: String, val media: AlbumMedia)
 
 private suspend fun readMediaWithCaptureDates(
     context: Context,
     access: MediaAccess,
-    folderId: String? = null,
     onEntry: (folderId: String, folderName: String, media: AlbumMedia) -> Unit,
 ) {
     val missingCaptureDates = mutableListOf<MediaEntry>()
-    readMediaEntries(context, access, folderId) { id, name, media ->
+    readMediaEntries(context, access) { id, name, media ->
         if (media.cover.recency.takenAtMillis > 0L) {
             onEntry(id, name, media)
         } else {
@@ -135,7 +128,6 @@ private suspend fun readMediaWithCaptureDates(
 private suspend fun readMediaEntries(
     context: Context,
     access: MediaAccess,
-    folderId: String? = null,
     onEntry: (folderId: String, folderName: String, media: AlbumMedia) -> Unit,
 ) {
     val resolver = context.contentResolver
@@ -147,28 +139,13 @@ private suspend fun readMediaEntries(
         MediaColumns.DATE_TAKEN,
     )
     val coroutine = currentCoroutineContext()
-    val folderDirectory = folderId?.substringAfter('/')
-    val selection = when {
-        !hasRelativePaths || folderDirectory == null -> null
-        folderDirectory.isEmpty() -> "($pathColumn IS NULL OR $pathColumn = '' OR $pathColumn = '/')"
-        else -> "$pathColumn IN (?, ?)"
-    }
-    val selectionArgs = folderDirectory?.takeIf { hasRelativePaths && it.isNotEmpty() }
-        ?.let { arrayOf(it, "$it/") }
-
     fun addCollection(volume: String, collection: Uri, isVideo: Boolean) {
-        val hasOrientation = hasRelativePaths || !isVideo
-        val projection = if (folderId == null) columns else {
-            val dimensions = columns + arrayOf(MediaColumns.WIDTH, MediaColumns.HEIGHT, MediaColumns.MIME_TYPE)
-            if (hasOrientation) dimensions + MediaStore.Images.ImageColumns.ORIENTATION else dimensions
-        }
-        resolver.query(collection, projection, selection, selectionArgs, null)?.use { cursor ->
+        resolver.query(collection, columns, null, null, null)?.use { cursor ->
             while (cursor.moveToNext()) {
                 coroutine.ensureActive()
                 val path = cursor.getString(1).orEmpty()
                 val directory = if (hasRelativePaths) path.trimEnd('/') else path.substringBeforeLast('/', "")
                 val id = "$volume/$directory"
-                if (folderId != null && folderId != id) continue
                 val mediaId = cursor.getLong(0)
                 val cover = FolderCover(
                     ContentUris.withAppendedId(collection, mediaId), isVideo,
@@ -179,18 +156,7 @@ private suspend fun readMediaEntries(
                         takenAtMillis = if (cursor.isNull(5)) 0L else cursor.getLong(5),
                     ),
                 )
-                val ratio = if (folderId == null) 1f else {
-                    val width = cursor.getInt(6)
-                    val height = cursor.getInt(7)
-                    val rotation = if (hasOrientation) cursor.getInt(9) else 0
-                    when {
-                        width <= 0 || height <= 0 -> 1f
-                        rotation == 90 || rotation == 270 -> height.toFloat() / width
-                        else -> width.toFloat() / height
-                    }
-                }
-                val mimeType = if (folderId == null) null else cursor.getString(8)
-                onEntry(id, directory.substringAfterLast('/'), AlbumMedia(cover, cursor.getString(4).orEmpty(), ratio, mimeType))
+                onEntry(id, directory.substringAfterLast('/'), AlbumMedia(cover, cursor.getString(4).orEmpty()))
             }
         } ?: error("MediaStore collection is unavailable: $collection")
     }
@@ -209,9 +175,7 @@ private suspend fun readMediaEntries(
         }
     }
 
-    val albumVolume = folderId?.substringBefore('/')
     for (volume in volumes) {
-        if (albumVolume != null && volume != albumVolume) continue
         if (access.photos || access.selected) {
             tryAddCollection(volume, MediaStore.Images.Media.getContentUri(volume), isVideo = false)
         }

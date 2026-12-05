@@ -44,7 +44,7 @@ internal suspend fun resolveMissingCaptureDates(context: Context, covers: List<F
     }
 }
 
-private fun readCaptureDate(context: Context, cover: FolderCover): Long {
+internal fun readCaptureDate(context: Context, cover: FolderCover): Long {
     val key = CaptureDateKey(cover.uri, cover.recency.modifiedAt, cover.recency.addedAt)
     captureDates.get(key)?.let { return it }
     val captureDate = try {

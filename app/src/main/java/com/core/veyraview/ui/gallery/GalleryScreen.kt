@@ -2,7 +2,6 @@ package com.core.veyraview.ui.gallery
 
 import android.graphics.Bitmap
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.EnterExitState
@@ -16,7 +15,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -29,7 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import com.core.veyraview.data.AlbumMedia
 import com.core.veyraview.data.FolderCover
 import com.core.veyraview.data.MediaAccess
 import com.core.veyraview.data.MediaFolder
@@ -72,6 +69,7 @@ private val OpenFolderSaver = listSaver<MediaFolder?, Any>(
 @Composable
 internal fun GalleryScreen(
     refreshToken: Int,
+    albumRefreshToken: Int,
     access: MediaAccess,
     onRequestAccess: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -84,11 +82,10 @@ internal fun GalleryScreen(
     var openedFolder by rememberSaveable(stateSaver = OpenFolderSaver) { mutableStateOf<MediaFolder?>(null) }
     val accessRefresh = refreshToken.takeUnless { access.full }
     var coverPreview by remember(access, accessRefresh) { mutableStateOf<Bitmap?>(null) }
-    var openingFolder by remember(access, accessRefresh) { mutableStateOf<MediaFolder?>(null) }
-    var preparedAlbum by remember(refreshToken, access) { mutableStateOf<Pair<String, Result<List<AlbumMedia>>>?>(null) }
     val result = key(access, accessRefresh) {
-        produceState<Result<List<MediaFolder>>?>(null, refreshToken) {
-            if (access.canRead) {
+        var readToken by remember { mutableStateOf<Int?>(null) }
+        produceState<Result<List<MediaFolder>>?>(null, refreshToken, openedFolder == null) {
+            if (access.canRead && openedFolder == null && readToken != refreshToken) {
                 value = withContext(Dispatchers.IO) {
                     try {
                         Result.success(readMediaFolders(context, access))
@@ -98,19 +95,11 @@ internal fun GalleryScreen(
                         Result.failure(error)
                     }
                 }
+                readToken = refreshToken
             }
         }.value
     }
 
-    LaunchedEffect(openingFolder, refreshToken) {
-        val folder = openingFolder ?: return@LaunchedEffect
-        val album = loadAlbumResult(context, access, folder.id)
-        preparedAlbum = folder.id to album
-        openedFolder = folder
-        openingFolder = null
-    }
-
-    BackHandler(enabled = openingFolder != null) { openingFolder = null }
     SharedTransitionLayout(Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = openedFolder,
@@ -141,9 +130,9 @@ internal fun GalleryScreen(
                     onRefresh = onRefresh,
                     sharedCard = sharedCard,
                     onOpenFolder = { selected, bitmap ->
-                        if (openedFolder == null && openingFolder == null) {
+                        if (openedFolder == null) {
                             coverPreview = bitmap
-                            openingFolder = selected
+                            openedFolder = selected
                         }
                     },
                 )
@@ -151,9 +140,8 @@ internal fun GalleryScreen(
                 AlbumScreen(
                     folder = folder,
                     access = access,
-                    refreshToken = refreshToken,
+                    refreshToken = albumRefreshToken,
                     coverPreview = coverPreview,
-                    preparedResult = preparedAlbum?.takeIf { it.first == folder.id }?.second,
                     entered = transition.currentState == EnterExitState.Visible,
                     active = openedFolder?.id == folder.id,
                     sharedCard = sharedCard,

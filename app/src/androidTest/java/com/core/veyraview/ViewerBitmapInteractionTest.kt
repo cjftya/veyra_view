@@ -36,6 +36,7 @@ import com.core.veyraview.ui.viewer.SmartLensMode
 import com.core.veyraview.ui.viewer.ViewerEntryBounds
 import com.core.veyraview.ui.viewer.readSmartLensModels
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -62,13 +63,25 @@ class ViewerBitmapInteractionTest {
                 eraseColor(Color.WHITE)
             }
             val card = Rect(32f, 32f, 180f, 180f)
+            val entryFinished = AtomicBoolean(false)
             compose.setContent {
-                MediaViewer(items, 0, preview, ViewerEntryBounds(card, card), {}, null, {}, {})
+                MediaViewer(
+                    count = items.size,
+                    itemAt = items::getOrNull,
+                    startIndex = 0,
+                    preview = preview,
+                    sourceBounds = ViewerEntryBounds(card, card),
+                    onPage = { _, _, _ -> },
+                    onEntrySourceHiddenChange = { hidden -> entryFinished.set(!hidden) },
+                    returnTarget = null,
+                    onBack = { _, _ -> },
+                    onClosed = {},
+                )
             }
-            compose.waitUntil(10000) { redAtCenter() in 0.14f..0.17f }
+            compose.waitUntil(10000) { entryFinished.get() && redAtCenter() in 0.14f..0.17f }
             val original = redAtCenter()
             compose.onRoot().performTouchInput { click() }
-            compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_adjust)))
+            compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_adjust)), 5_000)
             description(R.string.viewer_adjust).performClick()
             description(R.string.viewer_adjust_brightness).performSemanticsAction(SemanticsActions.SetProgress) {
                 assertTrue(it(0.2f))
@@ -105,7 +118,7 @@ class ViewerBitmapInteractionTest {
             }
             file.outputStream().use { assertTrue(photo.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
             val item = AlbumMedia(FolderCover(Uri.fromFile(file), false, MediaRecency(0, 0, 0)), file.name, mimeType = "image/jpeg")
-            compose.setContent { MediaViewer(listOf(item), 0, null, null, {}, null, {}, {}) }
+            compose.setContent { MediaViewer(1, { item.takeIf { _ -> it == 0 } }, 0, null, null, { _, _, _ -> }, {}, null, { _, _ -> }, {}) }
             compose.waitUntilExactlyOneExists(hasContentDescription(item.name), 10000)
             compose.runOnIdle { assertEquals(ActivityInfo.COLOR_MODE_HDR, compose.activity.window.colorMode) }
             if (SmartLensMode.Fast in readSmartLensModels(compose.activity)) {
@@ -221,7 +234,7 @@ class ViewerBitmapInteractionTest {
     private fun showStill(file: File, mime: String, waitForName: Boolean = true) {
         val cover = FolderCover(Uri.fromFile(file), false, MediaRecency(0, 0, 0))
         val item = AlbumMedia(cover, file.name, mimeType = mime)
-        compose.setContent { MediaViewer(listOf(item), 0, null, null, {}, null, {}, {}) }
+        compose.setContent { MediaViewer(1, { item.takeIf { _ -> it == 0 } }, 0, null, null, { _, _, _ -> }, {}, null, { _, _ -> }, {}) }
         if (waitForName) compose.waitUntilExactlyOneExists(hasContentDescription(item.name), 20_000)
     }
 
@@ -243,7 +256,7 @@ class ViewerBitmapInteractionTest {
             file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
             val cover = FolderCover(Uri.fromFile(file), false, MediaRecency(0, 0, 0))
             val item = AlbumMedia(cover, file.name, mimeType = "image/jpeg")
-            compose.setContent { MediaViewer(listOf(item), 0, null, null, {}, null, {}, {}) }
+            compose.setContent { MediaViewer(1, { item.takeIf { _ -> it == 0 } }, 0, null, null, { _, _, _ -> }, {}, null, { _, _ -> }, {}) }
             compose.waitUntilExactlyOneExists(hasContentDescription(item.name), 10_000)
             compose.waitUntil(20_000) { redAtCenter() in 0.52f..0.58f }
             compose.onRoot().performTouchInput { click() }
@@ -280,7 +293,7 @@ class ViewerBitmapInteractionTest {
             }
             val cover = FolderCover(Uri.fromFile(file), true, MediaRecency(0, 0, 0))
             val item = AlbumMedia(cover, file.name, 160f / 96f, "video/mp4")
-            compose.setContent { MediaViewer(listOf(item), 0, null, null, {}, null, {}, {}) }
+            compose.setContent { MediaViewer(1, { item.takeIf { _ -> it == 0 } }, 0, null, null, { _, _, _ -> }, {}, null, { _, _ -> }, {}) }
             compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_play)), 20_000)
             description(R.string.viewer_adjust).performClick()
             text(R.string.viewer_sr_title).performClick()

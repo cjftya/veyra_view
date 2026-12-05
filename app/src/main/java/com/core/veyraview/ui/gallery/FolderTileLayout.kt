@@ -3,6 +3,7 @@ package com.core.veyraview.ui.gallery
 import kotlin.random.Random
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 internal data class GalleryTile(
     val column: Int = 0,
@@ -129,6 +130,27 @@ internal fun albumTileGroups(aspectRatios: List<Float>, rowCount: Int = 2): List
     }
 }
 
+/** Fixed group boundaries let unloaded tiles occupy their final size and scroll position. */
+internal class PagedAlbumGroups(private val count: Int, rows: Int) : AbstractList<GalleryTileGroup>() {
+    private val base = listOf(
+        GalleryTile(rows = 2), GalleryTile(column = 1, columns = 2),
+        GalleryTile(column = 1, row = 1), GalleryTile(column = 2, row = 1),
+    )
+    private val pattern = if (rows == 3) {
+        (base + listOf(GalleryTile(row = 2, columns = 2), GalleryTile(column = 2, row = 2))).sortedWith(albumTileOrder)
+    } else base
+    private val flipped = pattern.map { it.copy(row = rows - it.rows - it.row) }.sortedWith(albumTileOrder)
+    val itemsPerGroup: Int get() = pattern.size
+    override val size: Int get() = if (count == 0) 0 else (count - 1) / itemsPerGroup + 1
+
+    override fun get(index: Int): GalleryTileGroup {
+        if (index !in indices) throw IndexOutOfBoundsException("Album group $index")
+        val start = index * itemsPerGroup
+        val full = if (index % 2 == 0) pattern else flipped
+        return GalleryTileGroup(start, full.take(minOf(itemsPerGroup, count - start)))
+    }
+}
+
 internal class AlbumScrollPositions(
     private val groups: List<GalleryTileGroup>,
     private val pitch: Int,
@@ -136,44 +158,54 @@ internal class AlbumScrollPositions(
     private val sidePadding: Int,
     private val viewportWidth: Int,
 ) {
-    private val groupStarts = IntArray(groups.size)
-    private val maxScroll: Int
+    private val paged = groups as? PagedAlbumGroups
+    private val fixedWidth = 3L * pitch
+    private val groupStarts = if (paged == null) LongArray(groups.size) else null
+    private val maxScroll: Long
 
     init {
-        var nextStart = 0
-        for ((index, group) in groups.withIndex()) {
-            groupStarts[index] = nextStart
-            nextStart += group.columnCount * pitch
+        var nextStart = 0L
+        if (groupStarts != null) {
+            for ((index, group) in groups.withIndex()) {
+                groupStarts[index] = nextStart
+                nextStart += group.columnCount.toLong() * pitch
+            }
+        } else if (groups.isNotEmpty()) {
+            nextStart = fixedWidth * groups.lastIndex + groups.last().columnCount.toLong() * pitch
         }
-        maxScroll = (nextStart - gap + sidePadding * 2 - viewportWidth).coerceAtLeast(0)
+        maxScroll = (nextStart - gap + sidePadding * 2L - viewportWidth).coerceAtLeast(0L)
     }
 
     val canScroll: Boolean get() = maxScroll > 0
 
-    fun startFor(mediaIndex: Int): Pair<Int, Int> {
-        val groupIndex = groups.indexOfFirst { mediaIndex in it.startIndex until it.startIndex + it.tiles.size }
-        if (groupIndex == -1) return 0 to 0
+    fun groupFor(mediaIndex: Int): Int {
+        paged?.let { return (mediaIndex / it.itemsPerGroup).coerceIn(0, groups.lastIndex.coerceAtLeast(0)) }
+        val match = groups.binarySearch { it.startIndex.compareTo(mediaIndex) }
+        return (if (match >= 0) match else -match - 2).coerceAtLeast(0)
+    }
 
-        val group = groups[groupIndex]
-        val tile = group.tiles[mediaIndex - group.startIndex]
-        val tileStart = groupStarts[groupIndex] + tile.column * pitch
+    fun startFor(mediaIndex: Int): Pair<Int, Int> {
+        val groupIndex = groupFor(mediaIndex)
+        val group = groups.getOrNull(groupIndex) ?: return 0 to 0
+        val tile = group.tiles.getOrNull(mediaIndex - group.startIndex) ?: return 0 to 0
+        val tileStart = groupStart(groupIndex) + tile.column * pitch
         val tileWidth = tile.columns * pitch - gap
         return positionAt(sidePadding + tileStart + tileWidth / 2 - viewportWidth / 2)
     }
 
     fun positionFor(progress: Float): Pair<Int, Int> =
-        positionAt((progress.coerceIn(0f, 1f) * maxScroll).roundToInt())
+        positionAt((progress.coerceIn(0f, 1f).toDouble() * maxScroll).roundToLong())
 
     fun previewIndex(progress: Float): Int {
         if (groups.isEmpty()) return 0
-        val center = (progress.coerceIn(0f, 1f) * maxScroll).roundToInt() + viewportWidth / 2 - sidePadding
-        val group = groupAt(center.coerceAtLeast(0))
+        val center = (progress.coerceIn(0f, 1f).toDouble() * maxScroll).roundToLong() + viewportWidth / 2 - sidePadding
+        val group = groupAt(center.coerceAtLeast(0L))
         var closestIndex = groups[group].startIndex
-        var closestDistance = Int.MAX_VALUE
+        var closestDistance = Long.MAX_VALUE
         for (index in (group - 1).coerceAtLeast(0)..(group + 1).coerceAtMost(groups.lastIndex)) {
             val candidate = groups[index]
             candidate.tiles.forEachIndexed { offset, tile ->
-                val midpoint = groupStarts[index] + tile.column * pitch + (tile.columns * pitch - gap) / 2
+                val midpoint = groupStart(index) + tile.column * pitch + (tile.columns * pitch - gap) / 2
                 val distance = abs(midpoint - center)
                 if (distance < closestDistance) {
                     closestIndex = candidate.startIndex + offset
@@ -185,22 +217,25 @@ internal class AlbumScrollPositions(
     }
 
     fun scrollOffsetAt(groupIndex: Int, offset: Int): Long {
-        val start = groupStarts.getOrNull(groupIndex) ?: return 0L
-        return (start.toLong() + offset).coerceIn(0L, maxScroll.toLong())
+        if (groupIndex !in groups.indices) return 0L
+        return (groupStart(groupIndex) + offset).coerceIn(0L, maxScroll)
     }
 
     fun progressAt(groupIndex: Int, offset: Int): Float =
-        if (canScroll) scrollOffsetAt(groupIndex, offset).toFloat() / maxScroll else 0f
+        if (canScroll) (scrollOffsetAt(groupIndex, offset).toDouble() / maxScroll).toFloat() else 0f
 
-    private fun positionAt(offset: Int): Pair<Int, Int> {
-        if (groupStarts.isEmpty()) return 0 to 0
-        val target = offset.coerceIn(0, maxScroll)
+    private fun positionAt(offset: Long): Pair<Int, Int> {
+        if (groups.isEmpty()) return 0 to 0
+        val target = offset.coerceIn(0L, maxScroll)
         val group = groupAt(target)
-        return group to (target - groupStarts[group])
+        return group to (target - groupStart(group)).toInt()
     }
 
-    private fun groupAt(offset: Int): Int {
-        val match = groupStarts.binarySearch(offset)
+    private fun groupStart(index: Int): Long = groupStarts?.get(index) ?: index * fixedWidth
+
+    private fun groupAt(offset: Long): Int {
+        val starts = groupStarts ?: return (offset / fixedWidth.coerceAtLeast(1L)).coerceAtMost(groups.lastIndex.toLong()).toInt()
+        val match = starts.binarySearch(offset)
         return if (match >= 0) match else -match - 2
     }
 }

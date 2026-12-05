@@ -41,11 +41,11 @@ private val extraBadges = LruCache<FolderCover, ExtraBadge>(256)
 private data class ExtraBadge(val value: AlbumMediaBadge?)
 
 @Composable
-internal fun rememberAlbumThumbnail(cover: FolderCover, size: Size): AlbumThumbnail? {
+internal fun rememberAlbumThumbnail(cover: FolderCover, size: Size, enabled: Boolean = true): AlbumThumbnail? {
     val context = LocalContext.current
     return key(cover, size) {
-        produceState<AlbumThumbnail?>(null) {
-            if (size.width > 0 && size.height > 0) {
+        produceState<AlbumThumbnail?>(null, enabled) {
+            if (enabled && value == null && size.width > 0 && size.height > 0) {
                 value = withContext(FolderCoverDispatcher) { loadAlbumThumbnail(context, cover, size) }
             }
         }.value
@@ -53,7 +53,7 @@ internal fun rememberAlbumThumbnail(cover: FolderCover, size: Size): AlbumThumbn
 }
 
 @Composable
-private fun rememberExtraBadge(media: AlbumMedia, thumbnail: AlbumThumbnail?): AlbumMediaBadge? {
+private fun rememberExtraBadge(media: AlbumMedia, thumbnail: AlbumThumbnail?, enabled: Boolean): AlbumMediaBadge? {
     val eligible = thumbnail?.bitmap != null && if (media.cover.isVideo) {
         true
     } else {
@@ -63,7 +63,8 @@ private fun rememberExtraBadge(media: AlbumMedia, thumbnail: AlbumThumbnail?): A
 
     val context = LocalContext.current
     return key(media.cover, media.mimeType) {
-        produceState(extraBadges.get(media.cover)?.value) {
+        produceState(extraBadges.get(media.cover)?.value, enabled) {
+            if (!enabled) return@produceState
             val cached = extraBadges.get(media.cover)
             if (cached != null) {
                 value = cached.value
@@ -81,8 +82,13 @@ private fun rememberExtraBadge(media: AlbumMedia, thumbnail: AlbumThumbnail?): A
 }
 
 @Composable
-internal fun AlbumThumbnailBadges(media: AlbumMedia, thumbnail: AlbumThumbnail?, modifier: Modifier = Modifier) {
-    val extra = rememberExtraBadge(media, thumbnail)
+internal fun AlbumThumbnailBadges(
+    media: AlbumMedia,
+    thumbnail: AlbumThumbnail?,
+    modifier: Modifier = Modifier,
+    loadMetadata: Boolean = true,
+) {
+    val extra = rememberExtraBadge(media, thumbnail, loadMetadata)
     val primary = if (media.cover.isVideo) AlbumMediaBadge.VIDEO else
         thumbnail?.badge ?: extra?.takeIf { it == AlbumMediaBadge.MOTION_PHOTO }
     val hdr = thumbnail?.hdr == true || extra == AlbumMediaBadge.HDR

@@ -1,6 +1,5 @@
 package com.core.veyraview.ui.gallery
 
-import android.graphics.Bitmap
 import android.util.Size
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -31,7 +30,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,7 +43,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -61,25 +58,22 @@ private val FastScrollThumbSize = 14.dp
 private val FastScrollPreviewSize = 64.dp
 private val TrackInset = 12.dp
 
-private data class TrackTouch(val x: Float, val progress: Float)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AlbumFastScrollBar(
     value: Float,
     visible: Boolean,
     enabled: Boolean,
-    previewAt: (Float) -> FolderCover,
+    previewAt: (Float) -> FolderCover?,
     onTouchChange: (Boolean) -> Unit,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val label = stringResource(R.string.album_fast_scroll)
-    val direction = LocalLayoutDirection.current
     val latestOnTouchChange by rememberUpdatedState(onTouchChange)
     var isTouching by remember { mutableStateOf(false) }
-    var previewTouch by remember { mutableStateOf<TrackTouch?>(null) }
+    var previewTouch by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(isTouching) {
         if (!isTouching) {
             delay(220L)
@@ -107,26 +101,19 @@ internal fun AlbumFastScrollBar(
                     enabled = enabled,
                     modifier = Modifier.fillMaxSize().padding(horizontal = TrackInset)
                         .semantics { contentDescription = label }
-                        .pointerInput(enabled, direction) {
+                        .pointerInput(enabled) {
                             if (enabled) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                                     val inset = TrackInset.toPx()
-                                    val radius = FastScrollThumbSize.toPx() / 2f
-                                    val available = (size.width - radius * 2f).coerceAtLeast(1f)
-                                    fun showPosition(x: Float) {
-                                        val fraction = ((x - radius) / available).coerceIn(0f, 1f)
-                                        val progress = if (direction == LayoutDirection.Ltr) fraction else 1f - fraction
-                                        previewTouch = TrackTouch(x + inset, progress)
-                                    }
                                     isTouching = true
                                     latestOnTouchChange(true)
-                                    showPosition(down.position.x)
+                                    previewTouch = down.position.x + inset
                                     try {
                                         while (true) {
                                             val event = awaitPointerEvent(PointerEventPass.Initial)
                                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                            showPosition(change.position.x)
+                                            previewTouch = change.position.x + inset
                                             if (!change.pressed) break
                                         }
                                     } finally {
@@ -150,9 +137,9 @@ internal fun AlbumFastScrollBar(
         if (enabled && touch != null) {
             val diameter = with(LocalDensity.current) { FastScrollPreviewSize.roundToPx() }
             val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
-            val x = (touch.x.roundToInt() - diameter / 2).coerceIn(0, (constraints.maxWidth - diameter).coerceAtLeast(0))
+            val x = (touch.roundToInt() - diameter / 2).coerceIn(0, (constraints.maxWidth - diameter).coerceAtLeast(0))
             FastScrollThumbnail(
-                cover = previewAt(touch.progress),
+                cover = if (isTouching) null else previewAt(value),
                 modifier = Modifier.absoluteOffset { IntOffset(x, -diameter - gap) },
             )
         }
@@ -190,20 +177,9 @@ private fun FastScrollTrack(value: Float) {
 }
 
 @Composable
-private fun FastScrollThumbnail(cover: FolderCover, modifier: Modifier) {
+private fun FastScrollThumbnail(cover: FolderCover?, modifier: Modifier) {
     val edge = with(LocalDensity.current) { FastScrollPreviewSize.roundToPx() }
-    val targetCover by rememberUpdatedState(cover)
-    var bufferedCover by remember { mutableStateOf(cover) }
-    var lastThumbnail by remember { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(Unit) {
-        snapshotFlow { targetCover }.collect { item ->
-            bufferedCover = item
-            delay(55L)
-        }
-    }
-    val thumbnail = rememberGalleryThumbnail(bufferedCover, Size(edge, edge))
-    LaunchedEffect(thumbnail) { if (thumbnail != null) lastThumbnail = thumbnail }
-    val preview = thumbnail ?: lastThumbnail
+    val preview = if (cover != null) rememberGalleryThumbnail(cover, Size(edge, edge)) else null
 
     Box(
         modifier.size(FastScrollPreviewSize).shadow(8.dp, CircleShape)

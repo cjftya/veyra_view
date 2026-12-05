@@ -67,6 +67,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -142,36 +143,54 @@ private class ViewerGesture {
 
 @Composable
 internal fun MediaViewer(
-    media: List<AlbumMedia>,
+    count: Int,
+    itemAt: (Int) -> AlbumMedia?,
     startIndex: Int,
     preview: Bitmap?,
     sourceBounds: ViewerEntryBounds?,
+    onPage: (Int, Int, String?) -> Unit,
     onEntrySourceHiddenChange: (Boolean) -> Unit,
     returnTarget: ViewerReturnTarget?,
-    onBack: (String?) -> Unit,
+    onBack: (Int, String?) -> Unit,
     onClosed: () -> Unit,
 ) {
-    val pager = rememberPagerState(initialPage = startIndex) { media.size }
-    val settledUri = media.getOrNull(pager.settledPage)?.cover?.uri
+    val pager = rememberPagerState(initialPage = startIndex) { count }
+    val openedAt = remember { startIndex }
+    val latestItemAt by rememberUpdatedState(itemAt)
+    val onPageChanged by rememberUpdatedState(onPage)
+    val settledUri by remember(pager) {
+        derivedStateOf { latestItemAt(pager.settledPage)?.cover?.uri }
+    }
+    LaunchedEffect(pager) {
+        var previous = pager.currentPage
+        snapshotFlow { pager.currentPage.let { it to latestItemAt(it)?.cover?.uri?.toString() } }
+            .collect { (rank, uri) ->
+                onPageChanged(rank, rank.compareTo(previous), uri)
+                previous = rank
+            }
+    }
     val gesture = remember(settledUri) { ViewerGesture() }
     var controlsVisible by rememberSaveable {
-        mutableStateOf(media.getOrNull(startIndex)?.cover?.isVideo == true)
+        mutableStateOf(itemAt(startIndex)?.cover?.isVideo == true)
     }
     var muted by rememberSaveable { mutableStateOf(false) }
     val adjustments = remember { ViewerAdjustmentState() }
     var adjustmentOpen by remember { mutableStateOf(false) }
     val adjustmentAvailable = Build.VERSION.SDK_INT >= 33 && LocalView.current.isHardwareAccelerated
     var closingUri by remember { mutableStateOf<String?>(null) }
+    var closingRank by remember { mutableStateOf<Int?>(null) }
     var closing by remember { mutableStateOf(false) }
     val close = {
         if (adjustmentOpen) {
             adjustmentOpen = false
         } else if (!closing) {
-            val uri = media.getOrNull(pager.currentPage)?.cover?.uri?.toString()
+            val rank = pager.currentPage
+            val uri = itemAt(rank)?.cover?.uri?.toString()
             closing = true
             closingUri = uri
+            closingRank = rank
             gesture.cancelZoom()
-            onBack(uri)
+            onBack(rank, uri)
         }
     }
     BackHandler(onBack = close)
@@ -187,8 +206,8 @@ internal fun MediaViewer(
     val onExitFinished by rememberUpdatedState(onClosed)
     LaunchedEffect(returnTarget, entering) {
         if (returnTarget != null && !entering) {
-            val destinationPage = media.indexOfFirst { it.cover.uri.toString() == closingUri }
-            if (destinationPage >= 0 && (pager.isScrollInProgress || pager.settledPage != destinationPage)) {
+            val destinationPage = closingRank
+            if (destinationPage != null && (pager.isScrollInProgress || pager.settledPage != destinationPage)) {
                 pager.scrollToPage(destinationPage)
             }
             exit.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
@@ -215,43 +234,50 @@ internal fun MediaViewer(
         HorizontalPager(
             state = pager,
             modifier = Modifier.fillMaxSize(),
-            key = { media[it].cover.uri.toString() },
+            key = { it },
             userScrollEnabled = !entering && !closing && !adjustmentOpen && !gesture.transform.isZoomed &&
                 !gesture.transforming && gesture.zoomTarget == null,
         ) { page ->
             val active = page == pager.settledPage
-            val item = media[page]
-            ViewerPage(
-                item = item,
-                preview = preview.takeIf { page == startIndex },
-                active = active,
-                canTransform = active && !entering && !closing && !adjustmentOpen && !pager.isScrollInProgress,
-                gesture = gesture,
-                entering = entering,
-                exitBounds = if (closing && item.cover.uri.toString() == closingUri) {
-                    rootOrigin?.let { returnTarget?.bounds?.translate(-it) }
-                } else null,
-                exitProgress = { exit.value },
-                showOverlays = !entering && !closing,
-                controlsVisible = controlsVisible,
-                adjustments = adjustments,
-                adjustmentOpen = adjustmentOpen,
-                adjustmentAvailable = adjustmentAvailable,
-                pageSettled = !pager.isScrollInProgress,
-                onOpenAdjustment = { adjustmentOpen = true },
-                onCloseAdjustment = { adjustmentOpen = false },
-                muted = muted,
-                onToggleMute = { muted = !muted },
-                onShowControls = { controlsVisible = true },
-                onTap = { controlsVisible = !controlsVisible },
-            )
+            val loaded by remember(page) { derivedStateOf { latestItemAt(page) } }
+            val item = loaded
+            if (item == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Color.White)
+                }
+            } else key(item.cover.uri) {
+                ViewerPage(
+                    item = item,
+                    preview = preview.takeIf { page == openedAt },
+                    active = active,
+                    canTransform = active && !entering && !closing && !adjustmentOpen && !pager.isScrollInProgress,
+                    gesture = gesture,
+                    entering = entering,
+                    exitBounds = if (closing && item.cover.uri.toString() == closingUri) {
+                        rootOrigin?.let { returnTarget?.bounds?.translate(-it) }
+                    } else null,
+                    exitProgress = { exit.value },
+                    showOverlays = !entering && !closing,
+                    controlsVisible = controlsVisible,
+                    adjustments = adjustments,
+                    adjustmentOpen = adjustmentOpen,
+                    adjustmentAvailable = adjustmentAvailable,
+                    pageSettled = !pager.isScrollInProgress,
+                    onOpenAdjustment = { adjustmentOpen = true },
+                    onCloseAdjustment = { adjustmentOpen = false },
+                    muted = muted,
+                    onToggleMute = { muted = !muted },
+                    onShowControls = { controlsVisible = true },
+                    onTap = { controlsVisible = !controlsVisible },
+                )
+            }
         }
         val origin = rootOrigin
         if (entering && origin != null && preview != null && sourceBounds != null) {
             ViewerEntryImage(preview, sourceBounds.relativeTo(origin)) { entry.value }
         }
         if (showControls) {
-            ViewerToolbar(pager.currentPage + 1, media.size, close, Modifier.align(Alignment.TopCenter))
+            ViewerToolbar(pager.currentPage + 1, count, close, Modifier.align(Alignment.TopCenter))
         }
     }
 }
