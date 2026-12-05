@@ -267,6 +267,6 @@ internal fun PhotoAdjustmentTrigger(onClick: () -> Unit, modifier: Modifier) {
         modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
             .padding(bottom = 16.dp)
             .size(48.dp)
-            .background(Color.Black.copy(alpha = 0.65f), CircleShape),
+            .viewerControlBackground(),
     )
 }

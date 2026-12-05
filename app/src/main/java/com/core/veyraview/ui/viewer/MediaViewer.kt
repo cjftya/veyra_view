@@ -24,6 +24,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -45,6 +46,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -550,6 +552,9 @@ internal fun ViewerStatus(modifier: Modifier = Modifier) {
     )
 }
 
+internal fun Modifier.viewerControlBackground(): Modifier =
+    background(Color.Black.copy(alpha = 0.65f), CircleShape)
+
 @Composable
 private fun ViewerToolbar(position: Int, count: Int, onBack: () -> Unit, modifier: Modifier) {
     val label = stringResource(R.string.viewer_back)
@@ -560,7 +565,12 @@ private fun ViewerToolbar(position: Int, count: Int, onBack: () -> Unit, modifie
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = label }) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier.size(48.dp)
+                .viewerControlBackground()
+                .semantics { contentDescription = label },
+        ) {
             Canvas(Modifier.size(24.dp)) {
                 val rtl = layoutDirection == LayoutDirection.Rtl
                 val left = size.width * 0.2f
@@ -573,7 +583,11 @@ private fun ViewerToolbar(position: Int, count: Int, onBack: () -> Unit, modifie
                 drawLine(Color.White, Offset(tip, center.y), Offset(wing, size.height * 0.75f), stroke, StrokeCap.Round)
             }
         }
-        Text(stringResource(R.string.album_position, position, count), Modifier.padding(end = 12.dp), color = Color.White)
+        Text(
+            stringResource(R.string.album_position, position, count),
+            modifier = Modifier.viewerControlBackground().padding(horizontal = 12.dp, vertical = 6.dp),
+            color = Color.White,
+        )
     }
 }
 
