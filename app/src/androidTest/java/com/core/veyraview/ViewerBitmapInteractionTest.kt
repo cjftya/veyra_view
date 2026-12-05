@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -38,6 +39,7 @@ import com.core.veyraview.ui.viewer.readSmartLensModels
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -64,6 +66,7 @@ class ViewerBitmapInteractionTest {
             }
             val card = Rect(32f, 32f, 180f, 180f)
             val entryFinished = AtomicBoolean(false)
+            var returnedMedia: Pair<Int, String?>? = null
             compose.setContent {
                 MediaViewer(
                     count = items.size,
@@ -74,7 +77,7 @@ class ViewerBitmapInteractionTest {
                     onPage = { _, _, _ -> },
                     onEntrySourceHiddenChange = { hidden -> entryFinished.set(!hidden) },
                     returnTarget = null,
-                    onBack = { _, _ -> },
+                    onBack = { rank, uri -> returnedMedia = rank to uri },
                     onClosed = {},
                 )
             }
@@ -95,10 +98,16 @@ class ViewerBitmapInteractionTest {
             description(R.string.viewer_adjust_close).performClick()
             assertEquals(original, redAtCenter(), 0.01f)
 
+            compose.onRoot().performTouchInput { swipeDown(startY = height * 0.3f, endY = height * 0.7f) }
+            compose.runOnIdle { assertNull(returnedMedia) }
             compose.onRoot().performTouchInput { doubleClick() }
             compose.waitForIdle()
             compose.onRoot().performTouchInput { swipeLeft() }
             compose.waitUntil(10000) { redAtCenter() in 0.45f..0.49f }
+            compose.onRoot().performTouchInput { swipeDown(startY = height * 0.3f, endY = height * 0.3f + 24f) }
+            compose.runOnIdle { assertNull(returnedMedia) }
+            compose.onRoot().performTouchInput { swipeDown(startY = height * 0.3f, endY = height * 0.7f) }
+            compose.runOnIdle { assertEquals(1 to items[1].cover.uri.toString(), returnedMedia) }
         } finally {
             first.delete()
             second.delete()

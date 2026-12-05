@@ -119,6 +119,7 @@ import com.core.veyraview.data.hasHdrEncoding
 import com.core.veyraview.data.readMotionPhotoVideo
 import com.core.veyraview.ui.gallery.GalleryBackground
 import com.core.veyraview.ui.gallery.rememberGalleryThumbnail
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -194,10 +195,13 @@ internal fun MediaViewer(
         }
     }
     BackHandler(onBack = close)
+    val currentClose by rememberUpdatedState(close)
 
     var rootOrigin by remember { mutableStateOf<Offset?>(null) }
     val entry = remember { Animatable(if (sourceBounds != null && preview != null) 0f else 1f) }
     val entering by remember { derivedStateOf { entry.value < 1f } }
+    val canSwipeMedia = !entering && !closing && !adjustmentOpen && !gesture.transform.isZoomed &&
+        !gesture.transforming && gesture.zoomTarget == null
     val onEntryVisibilityChanged by rememberUpdatedState(onEntrySourceHiddenChange)
     val showControls = (controlsVisible || adjustmentOpen) && !entering && !closing
     ViewerSystemBars(navigationVisible = showControls)
@@ -234,20 +238,51 @@ internal fun MediaViewer(
         HorizontalPager(
             state = pager,
             modifier = Modifier.fillMaxSize(),
+            pageSpacing = 24.dp,
             key = { it },
-            userScrollEnabled = !entering && !closing && !adjustmentOpen && !gesture.transform.isZoomed &&
-                !gesture.transforming && gesture.zoomTarget == null,
+            userScrollEnabled = canSwipeMedia,
         ) { page ->
             val active = page == pager.settledPage
+            val canSwipeToClose = active && canSwipeMedia && !pager.isScrollInProgress
+            val pageModifier = Modifier.pointerInput(canSwipeToClose) {
+                if (!canSwipeToClose) return@pointerInput
+                val closeDistance = 96.dp.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var draggingDown = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.singleOrNull() ?: break
+                        if (change.id != down.id || change.isConsumed) break
+                        val displacement = change.position - down.position
+                        if (!change.pressed) {
+                            if (draggingDown) {
+                                change.consume()
+                                if (displacement.y >= closeDistance && displacement.y > abs(displacement.x)) {
+                                    currentClose()
+                                }
+                            }
+                            break
+                        }
+                        if (!draggingDown) {
+                            if (maxOf(abs(displacement.x), abs(displacement.y)) <= viewConfiguration.touchSlop) continue
+                            if (displacement.y <= abs(displacement.x)) break
+                            draggingDown = true
+                        }
+                        if (change.positionChanged()) change.consume()
+                    }
+                }
+            }
             val loaded by remember(page) { derivedStateOf { latestItemAt(page) } }
             val item = loaded
             if (item == null) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(pageModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = Color.White)
                 }
             } else key(item.cover.uri) {
                 ViewerPage(
                     item = item,
+                    modifier = pageModifier,
                     preview = preview.takeIf { page == openedAt },
                     active = active,
                     canTransform = active && !entering && !closing && !adjustmentOpen && !pager.isScrollInProgress,
@@ -285,6 +320,7 @@ internal fun MediaViewer(
 @Composable
 private fun ViewerPage(
     item: AlbumMedia,
+    modifier: Modifier,
     preview: Bitmap?,
     active: Boolean,
     canTransform: Boolean,
@@ -305,7 +341,7 @@ private fun ViewerPage(
     onShowControls: () -> Unit,
     onTap: () -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+    BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
         val context = LocalContext.current
         val viewport = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
         val previewSize = remember(viewport) {
