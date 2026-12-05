@@ -121,6 +121,7 @@ internal fun ViewerAdjustmentPanel(
     video: Boolean,
     sdr: Boolean,
     onClose: () -> Unit,
+    smartLens: SmartLensUi? = null,
 ) {
     var control by remember { mutableStateOf(AdjustmentControl.Brightness) }
     val algorithmUnavailable = state.algorithm.unavailable(video, sdr)
@@ -178,6 +179,7 @@ internal fun ViewerAdjustmentPanel(
             }
             HorizontalDivider(color = AdjustmentDivider)
             AdjustmentSlider(state, control)
+            if (smartLens != null) SmartLensControls(smartLens)
             if (message != null) {
                 Text(
                     stringResource(message),

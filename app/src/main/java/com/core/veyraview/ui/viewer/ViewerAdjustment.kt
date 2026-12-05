@@ -153,8 +153,14 @@ internal class AdjustmentRenderer(private val kind: AdjustmentShaderKind) {
         shader.setInputShader("source", source)
     }
 
-    fun bitmapShader(values: ViewerAdjustment, width: Int, height: Int): Shader {
+    fun bitmapShader(
+        values: ViewerAdjustment, width: Int, height: Int, area: androidx.compose.ui.geometry.Rect? = null,
+    ): Shader {
         updateUniforms(values.manual, values.strength, values.auto, null, 1f, width.toFloat(), height.toFloat())
+        if (kind == AdjustmentShaderKind.LocalContrast && area != null) {
+            shader.setFloatUniform("mediaOrigin", area.left, area.top)
+            shader.setFloatUniform("mediaExtent", area.width, area.height)
+        }
         return shader
     }
 
@@ -183,6 +189,8 @@ internal class AdjustmentRenderer(private val kind: AdjustmentShaderKind) {
             AdjustmentShaderKind.LocalContrast -> {
                 bindAtlas("curves", checkNotNull(auto?.localContrast))
                 shader.setFloatUniform("mediaSize", width.coerceAtLeast(1f), height.coerceAtLeast(1f))
+                shader.setFloatUniform("mediaOrigin", 0f, 0f)
+                shader.setFloatUniform("mediaExtent", 1f, 1f)
             }
             AdjustmentShaderKind.Lut, AdjustmentShaderKind.LutBlend -> {
                 bindAtlas("lut", checkNotNull(auto?.lut))
@@ -260,13 +268,15 @@ private fun sdrShader(automatic: String) = """
 private val LocalContrastShader = """
     uniform shader curves;
     uniform float2 mediaSize;
+    uniform float2 mediaOrigin;
+    uniform float2 mediaExtent;
 
     float tileCurve(float y, float2 tile) {
         return curves.eval(float2(clamp(y, 0.0, 1.0) * 63.0 + 0.5, tile.y * ${ContrastTiles}.0 + tile.x + 0.5)).r;
     }
 
     float localTone(float y, float2 xy) {
-        float2 center = clamp(xy / mediaSize * ${ContrastTiles}.0 - 0.5, 0.0, ${ContrastTiles - 1}.0);
+        float2 center = clamp((mediaOrigin + xy / mediaSize * mediaExtent) * ${ContrastTiles}.0 - 0.5, 0.0, ${ContrastTiles - 1}.0);
         float2 left = floor(center);
         float2 right = min(left + 1.0, ${ContrastTiles - 1}.0);
         float2 f = fract(center);

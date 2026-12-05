@@ -38,4 +38,26 @@
     <string name="viewer_adjust_reset">초기화</string>
     <string name="viewer_adjust_sdr_only">SDR sRGB 미디어에서 사용 가능</string>
     <string name="viewer_adjust_image_only">사진에서 사용 가능</string>
+    <string name="viewer_sr_title">AI 화질 개선</string>
+    <string name="viewer_sr_off">끄기</string>
+    <string name="viewer_sr_fast">Fast</string>
+    <string name="viewer_sr_ultra">Ultra</string>
+    <string name="viewer_sr_fast_description">선명도 향상</string>
+    <string name="viewer_sr_ultra_description">정밀 복원</string>
+    <string name="viewer_sr_lens">스마트 렌즈</string>
+    <string name="viewer_sr_full">전체 화면</string>
+    <string name="viewer_sr_apply">적용</string>
+    <string name="viewer_sr_applied">화질 개선 적용됨</string>
+    <string name="viewer_sr_cancel">취소</string>
+    <string name="viewer_sr_size">렌즈 크기</string>
+    <string name="viewer_sr_move">스마트 렌즈 이동</string>
+    <string name="viewer_sr_prepare">미디어 준비 중</string>
+    <string name="viewer_sr_load">모델 로딩 중</string>
+    <string name="viewer_sr_tiles">타일 %1$d / %2$d</string>
+    <string name="viewer_sr_compose">화질 개선 결과 합성 중</string>
+    <string name="viewer_sr_models_missing">이 빌드에서 사용할 수 있는 AI 모델이 없습니다.</string>
+    <string name="viewer_sr_pause">동영상의 화질을 개선하려면 재생을 일시정지하세요.</string>
+    <string name="viewer_sr_media_unsupported">이 미디어는 AI 화질 개선을 지원하지 않습니다.</string>
+    <string name="viewer_sr_failed">현재 화면의 화질을 개선하지 못했습니다.</string>
+    <string name="viewer_sr_resources">메모리 또는 발열 제한으로 AI 처리를 중단했습니다.</string>
 </resources>

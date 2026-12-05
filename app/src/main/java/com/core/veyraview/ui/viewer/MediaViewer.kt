@@ -6,6 +6,7 @@ import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.drawable.Animatable as DrawableAnimatable
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.SystemClock
@@ -236,6 +237,7 @@ internal fun MediaViewer(
                 adjustments = adjustments,
                 adjustmentOpen = adjustmentOpen,
                 adjustmentAvailable = adjustmentAvailable,
+                pageSettled = !pager.isScrollInProgress,
                 onOpenAdjustment = { adjustmentOpen = true },
                 onCloseAdjustment = { adjustmentOpen = false },
                 muted = muted,
@@ -269,6 +271,7 @@ private fun ViewerPage(
     adjustments: ViewerAdjustmentState,
     adjustmentOpen: Boolean,
     adjustmentAvailable: Boolean,
+    pageSettled: Boolean,
     onOpenAdjustment: () -> Unit,
     onCloseAdjustment: () -> Unit,
     muted: Boolean,
@@ -313,13 +316,24 @@ private fun ViewerPage(
                 motionError = motionFailed
             }
         }
-        val displayedBitmap = (drawable as? BitmapDrawable)?.bitmap ?: thumbnail
-        val hdr = if (item.cover.isVideo) {
-            video?.hdr == true
+        val viewedVideo = video ?: motionVideo
+        val animation = if (Build.VERSION.SDK_INT >= 28) drawable as? AnimatedImageDrawable else null
+        var animationPaused by remember(animation) { mutableStateOf(false) }
+        var animationResuming by remember(animation) { mutableStateOf(false) }
+        val photo = (drawable as? BitmapDrawable)?.bitmap
+        val displayedBitmap = photo ?: thumbnail
+        val hdr = if (viewedVideo != null) {
+            viewedVideo.hdr
         } else {
             Build.VERSION.SDK_INT >= 34 && displayedBitmap?.hasHdrEncoding() == true
         }
-        if (active && !entering && hdr && !item.cover.isVideo) ViewerHdrPhotoWindow()
+        val colorMode = when {
+            hdr -> ActivityInfo.COLOR_MODE_HDR
+            Build.VERSION.SDK_INT >= 26 && photo?.colorSpace?.isWideGamut == true && viewedVideo == null ->
+                ActivityInfo.COLOR_MODE_WIDE_COLOR_GAMUT
+            else -> ActivityInfo.COLOR_MODE_DEFAULT
+        }
+        if (active && !entering && colorMode != ActivityInfo.COLOR_MODE_DEFAULT) ViewerColorWindow(colorMode)
         val colorKnown = if (item.cover.isVideo) video?.sdr != null else original != null
         val sdr = if (item.cover.isVideo) video?.sdr == true else
             !hdr && displayedBitmap?.isEnhancementSrgb() == true && drawable is BitmapDrawable
@@ -338,7 +352,7 @@ private fun ViewerPage(
             animationSpec = tween(120),
             label = "Viewer original handoff",
         )
-        val videoAspect = video?.aspectRatio
+        val videoAspect = viewedVideo?.aspectRatio
         val aspect = when {
             preview != null && originalOpacity < 1f -> preview.width.toFloat() / preview.height
             videoAspect != null -> videoAspect
@@ -364,6 +378,8 @@ private fun ViewerPage(
             )
             adjustment
         } else null
+        val detailOnly = if (viewedVideo != null) viewedVideo.sdr != true
+            else animation != null || hdr || photo?.hasAlpha() == true || photo?.isEnhancementSrgb() == false
         val adjustmentEffect = if (adjustment != null && directBitmap == null) {
             key(item.cover.uri) {
                 rememberViewerAdjustmentEffect(
@@ -372,6 +388,23 @@ private fun ViewerPage(
                 )
             }
         } else null
+        val smartLens = if (Build.VERSION.SDK_INT >= 33 && active && adjustmentAvailable && showOverlays && pageSettled) {
+            rememberSmartLens(
+                item, viewedVideo, photo?.takeIf { originalVisible }, animation, animationPaused && !animationResuming, detailOnly,
+                viewport, fitted, gesture.transform,
+                gesture.transforming || gesture.zoomTarget != null, adjustments.original,
+            )
+        } else null
+        val baseEffect = adjustmentEffect.takeUnless { motionVideo?.rendered == true }
+        val mediaEffect = if (Build.VERSION.SDK_INT >= 33) {
+            smartLensVideoOrPhotoEffect(smartLens?.result, fitted.width, fitted.height, baseEffect)
+        } else baseEffect
+        if (smartLens != null) {
+            BackHandler(enabled = adjustmentOpen && smartLens.control.status.isWorking()) {
+                smartLens.control.cancel()
+                onCloseAdjustment()
+            }
+        }
         val density = LocalDensity.current
         val currentViewport by rememberUpdatedState(viewport)
         val currentFit by rememberUpdatedState(fitted)
@@ -448,8 +481,8 @@ private fun ViewerPage(
             Box(
                 with(density) { Modifier.size(fitted.width.toDp(), fitted.height.toDp()) }
                     .graphicsLayer {
-                        renderEffect = adjustmentEffect.takeUnless { motionVideo?.rendered == true }
-                        if (adjustment != null && directBitmap != null) {
+                        renderEffect = mediaEffect
+                        if (adjustment != null && directBitmap != null && mediaEffect == null) {
                             // There is a single bitmap draw, so fading needs no intermediate layer.
                             compositingStrategy = CompositingStrategy.ModulateAlpha
                         }
@@ -475,10 +508,14 @@ private fun ViewerPage(
                     if (drawable != null) {
                         Box(Modifier.fillMaxSize().graphicsLayer { alpha = originalOpacity }) {
                             if (drawable is BitmapDrawable) ViewerBitmap(drawable.bitmap, item.name)
-                            else AnimatedViewerImage(drawable, item.name)
+                            else AnimatedViewerImage(drawable, item.name, animationPaused)
                         }
                     }
                     if (video != null) ViewerVideoSurface(video) { originalOpacity }
+                }
+                val enhanced = smartLens?.result
+                if (Build.VERSION.SDK_INT >= 33 && enhanced != null && !enhanced.detailOnly && motionVideo == null) {
+                    SmartLensOverlay(enhanced, adjustment.takeIf { directBitmap != null })
                 }
                 if (motionVideo != null) {
                     val motionFit = viewerFit(
@@ -495,17 +532,55 @@ private fun ViewerPage(
                             ViewerVideoSurface(motionVideo) { 1f }
                         }
                     }
+                    if (Build.VERSION.SDK_INT >= 33 && enhanced != null && !enhanced.detailOnly) {
+                        SmartLensOverlay(enhanced, null)
+                    }
                 }
+            }
+            if (smartLens != null) {
+                SmartLensReticle(smartLens, viewport)
+                SmartLensProgress(
+                    smartLens, Modifier.align(if (adjustmentOpen) Alignment.TopCenter else Alignment.BottomCenter)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(top = 52.dp, bottom = if (video == null) 56.dp else 108.dp),
+                )
             }
             if (showOverlays) {
                 if (!adjustmentOpen) {
-                    if (video != null) {
+                    if (viewedVideo != null) {
                         ViewerVideoControls(
-                            video, controlsVisible, muted, onToggleMute, onShowControls,
+                            viewedVideo, controlsVisible || playMotion, muted, onToggleMute, onShowControls,
                             onOpenAdjustment.takeIf { adjustmentAvailable },
                         )
                     } else if (active && !item.cover.isVideo && controlsVisible && adjustmentAvailable && !playMotion) {
                         PhotoAdjustmentTrigger(onOpenAdjustment, Modifier.align(Alignment.BottomCenter))
+                    }
+                    if (Build.VERSION.SDK_INT >= 28 && active && controlsVisible && animation != null && adjustmentAvailable) {
+                        VideoPlayButton(
+                            playing = !animationPaused,
+                            onClick = {
+                                if (!animationPaused) {
+                                    animation.stop()
+                                    animationPaused = true
+                                } else if (!animationResuming) {
+                                    val work = smartLens?.control?.animationWork
+                                    smartLens?.control?.clear()
+                                    work?.cancel()
+                                    if (work == null || work.isCompleted) animationPaused = false
+                                    else {
+                                        animationResuming = true
+                                        scope.launch(Dispatchers.Main.immediate) {
+                                            work.join()
+                                            animationPaused = false
+                                            animationResuming = false
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier.align(Alignment.BottomEnd)
+                                .windowInsetsPadding(WindowInsets.safeDrawing)
+                                .padding(16.dp).size(48.dp).viewerControlBackground(),
+                        )
                     }
                     if (motion != null) {
                         MotionPhotoButton(
@@ -514,11 +589,11 @@ private fun ViewerPage(
                                 motionError = false
                                 playMotion = !playMotion
                             },
-                            modifier = Modifier.align(Alignment.BottomEnd)
+                            modifier = Modifier.align(if (playMotion) Alignment.TopEnd else Alignment.BottomEnd)
                                 .windowInsetsPadding(WindowInsets.safeDrawing.only(
-                                    WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                                    WindowInsetsSides.Vertical + WindowInsetsSides.Horizontal,
                                 ))
-                                .padding(end = 16.dp, bottom = 16.dp),
+                                .padding(end = 16.dp, bottom = 16.dp, top = if (playMotion) 56.dp else 0.dp),
                         )
                     }
                 }
@@ -540,7 +615,7 @@ private fun ViewerPage(
             ) {
                 ViewerAdjustmentPanel(
                     adjustments, automaticResult, item.cover.isVideo, sdr || !colorKnown,
-                    onCloseAdjustment,
+                    onCloseAdjustment, smartLens,
                 )
             }
         }
@@ -575,12 +650,12 @@ private fun ViewerBitmap(bitmap: Bitmap, name: String) {
 }
 
 @Composable
-private fun AnimatedViewerImage(drawable: Drawable, name: String) {
+private fun AnimatedViewerImage(drawable: Drawable, name: String, paused: Boolean) {
     val lifecycle = LocalView.current.findViewTreeLifecycleOwner()?.lifecycle
-    DisposableEffect(drawable, lifecycle) {
+    DisposableEffect(drawable, lifecycle, paused) {
         val animation = drawable as? DrawableAnimatable
         fun sync() {
-            if (lifecycle == null || lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) animation?.start()
+            if (!paused && (lifecycle == null || lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))) animation?.start()
             else animation?.stop()
         }
         val observer = LifecycleEventObserver { _, _ -> sync() }
@@ -690,12 +765,12 @@ private fun ViewerSystemBars(navigationVisible: Boolean) {
 }
 
 @Composable
-private fun ViewerHdrPhotoWindow() {
-    if (Build.VERSION.SDK_INT < 34) return
+private fun ViewerColorWindow(colorMode: Int) {
+    if (Build.VERSION.SDK_INT < 33) return
     val window = rememberViewerWindow() ?: return
-    DisposableEffect(window) {
+    DisposableEffect(window, colorMode) {
         val previousColorMode = window.colorMode
-        window.colorMode = ActivityInfo.COLOR_MODE_HDR
+        window.colorMode = colorMode
         onDispose { window.colorMode = previousColorMode }
     }
 }

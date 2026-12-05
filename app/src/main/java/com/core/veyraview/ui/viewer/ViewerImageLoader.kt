@@ -3,6 +3,7 @@ package com.core.veyraview.ui.viewer
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.drawable.BitmapDrawable
@@ -43,6 +44,15 @@ private fun decodeOriginal(resolver: ContentResolver, uri: Uri, pixelBudget: Lon
             info.size.width, info.size.height, if (info.isAnimated) minOf(pixelBudget, 4_000_000) else pixelBudget,
         )
         if (width != info.size.width || height != info.size.height) decoder.setTargetSize(width, height)
+    }
+
+@RequiresApi(28)
+internal fun decodeSmartLensFallback(resolver: ContentResolver, uri: Uri): Bitmap =
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+        val (width, height) = viewerDecodeSize(info.size.width, info.size.height, 1_048_576)
+        decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)
+        decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+        decoder.setTargetSize(width, height)
     }
 
 private fun decodeLegacy(resolver: ContentResolver, uri: Uri, pixelBudget: Long): Drawable? {

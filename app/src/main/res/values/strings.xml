@@ -61,4 +61,26 @@
     <string name="viewer_adjust_reset">Reset</string>
     <string name="viewer_adjust_sdr_only">Available for SDR sRGB media</string>
     <string name="viewer_adjust_image_only">Available for photos</string>
+    <string name="viewer_sr_title">AI enhancement</string>
+    <string name="viewer_sr_off">Off</string>
+    <string name="viewer_sr_fast">Fast</string>
+    <string name="viewer_sr_ultra">Ultra</string>
+    <string name="viewer_sr_fast_description">Improves sharpness</string>
+    <string name="viewer_sr_ultra_description">Restores fine detail</string>
+    <string name="viewer_sr_lens">Smart Lens</string>
+    <string name="viewer_sr_full">Full view</string>
+    <string name="viewer_sr_apply">Apply</string>
+    <string name="viewer_sr_applied">Enhancement applied</string>
+    <string name="viewer_sr_cancel">Cancel</string>
+    <string name="viewer_sr_size">Lens size</string>
+    <string name="viewer_sr_move">Move Smart Lens</string>
+    <string name="viewer_sr_prepare">Preparing media</string>
+    <string name="viewer_sr_load">Loading model</string>
+    <string name="viewer_sr_tiles">Tiles %1$d / %2$d</string>
+    <string name="viewer_sr_compose">Blending enhancement</string>
+    <string name="viewer_sr_models_missing">AI models are unavailable in this build.</string>
+    <string name="viewer_sr_pause">Pause playback to enhance a video frame.</string>
+    <string name="viewer_sr_media_unsupported">AI enhancement is unavailable for this media.</string>
+    <string name="viewer_sr_failed">Could not enhance this view.</string>
+    <string name="viewer_sr_resources">AI stopped to limit memory or heat.</string>
 </resources>

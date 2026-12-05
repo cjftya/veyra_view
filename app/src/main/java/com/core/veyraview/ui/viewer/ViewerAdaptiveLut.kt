@@ -21,11 +21,11 @@ private const val LutCells = LutEdge * LutEdge * LutEdge
 private const val LutValues = 3 * LutCells
 private const val LutAssetFolder = "adaptive_lut"
 
-private val modelLock = Mutex()
+internal val viewerInferenceLock = Mutex()
 private var model: AdaptiveLutModel? = null
 
 @RequiresApi(26)
-internal suspend fun adaptiveLut(context: Context, pixels: IntArray): Bitmap = modelLock.withLock {
+internal suspend fun adaptiveLut(context: Context, pixels: IntArray): Bitmap = viewerInferenceLock.withLock {
     currentCoroutineContext().ensureActive()
     val engine = model ?: measureEnhancement("ai_init") {
         AdaptiveLutModel(context).also { model = it }
@@ -33,6 +33,14 @@ internal suspend fun adaptiveLut(context: Context, pixels: IntArray): Bitmap = m
     val weights = measureEnhancement("ai_inference") { engine.weights(pixels) }
     currentCoroutineContext().ensureActive()
     measureEnhancement("lut_build") { engine.atlas(weights) }
+}
+
+@RequiresApi(26)
+internal fun releaseAdaptiveLutSession() {
+    // The caller holds viewerInferenceLock for the life of its super-resolution session.
+    val previous = model
+    model = null
+    previous?.close()
 }
 
 // One lazily initialized process-wide session avoids repeated native allocation on media changes.
@@ -56,6 +64,14 @@ private class AdaptiveLutModel(context: Context) {
     } catch (error: Throwable) {
         options.close()
         throw error
+    }
+
+    fun close() {
+        try {
+            session.close()
+        } finally {
+            options.close()
+        }
     }
 
     fun weights(pixels: IntArray): FloatArray {

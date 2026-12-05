@@ -1,0 +1,11 @@
+QuickSRNet Large 3x FP32
+Qualcomm Technologies, Inc. and/or its subsidiaries
+AIMET Model Zoo contributors (see upstream AUTHORS).
+
+Source model and checkpoint:
+https://github.com/quic/aimet-model-zoo/tree/1bd2bf5b17cdda9251437c444009b29e1a25054b/aimet_zoo_torch/quicksrnet
+https://github.com/quic/aimet-model-zoo/releases/download/phase_2_january_artifacts/quicksrnet_large_3x_checkpoint_float32.pth.tar
+https://github.com/quic/aimet-model-zoo/blob/1bd2bf5b17cdda9251437c444009b29e1a25054b/AUTHORS
+
+The app bundles a self-contained ONNX export of the upstream FP32 weights.
+See fast.LICENSE for the BSD 3-Clause license.

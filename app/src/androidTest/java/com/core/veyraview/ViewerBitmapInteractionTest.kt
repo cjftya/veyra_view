@@ -5,11 +5,14 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Gainmap
 import android.net.Uri
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
@@ -24,14 +27,18 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
 import com.core.veyraview.data.AlbumMedia
 import com.core.veyraview.data.FolderCover
 import com.core.veyraview.data.MediaRecency
 import com.core.veyraview.ui.viewer.MediaViewer
+import com.core.veyraview.ui.viewer.SmartLensMode
 import com.core.veyraview.ui.viewer.ViewerEntryBounds
+import com.core.veyraview.ui.viewer.readSmartLensModels
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -97,10 +104,16 @@ class ViewerBitmapInteractionTest {
                 displayRatioForFullHdr = 2f
             }
             file.outputStream().use { assertTrue(photo.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
-            val item = AlbumMedia(FolderCover(Uri.fromFile(file), false, MediaRecency(0, 0, 0)), file.name)
+            val item = AlbumMedia(FolderCover(Uri.fromFile(file), false, MediaRecency(0, 0, 0)), file.name, mimeType = "image/jpeg")
             compose.setContent { MediaViewer(listOf(item), 0, null, null, {}, null, {}, {}) }
             compose.waitUntilExactlyOneExists(hasContentDescription(item.name), 10000)
             compose.runOnIdle { assertEquals(ActivityInfo.COLOR_MODE_HDR, compose.activity.window.colorMode) }
+            if (SmartLensMode.Fast in readSmartLensModels(compose.activity)) {
+                openPhotoEnhancement()
+                text(R.string.viewer_sr_apply).performClick()
+                waitForLensResult()
+                compose.runOnIdle { assertEquals(ActivityInfo.COLOR_MODE_HDR, compose.activity.window.colorMode) }
+            }
         } finally {
             photo.recycle()
             gain.recycle()
@@ -108,7 +121,204 @@ class ViewerBitmapInteractionTest {
         }
     }
 
+    @Test
+    fun translucentPngCanUseFast() {
+        assumeTrue(SmartLensMode.Fast in readSmartLensModels(compose.activity))
+        val file = File.createTempFile("viewer-lens-alpha-", ".png", compose.activity.cacheDir)
+        val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(Color.TRANSPARENT)
+            for (y in 16 until 80) for (x in 16 until 80) {
+                bitmap.setPixel(x, y, Color.argb(128, if (x < 48) 180 else 80, 100, 90))
+            }
+            file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            showStill(file, "image/png")
+            openPhotoEnhancement()
+            text(R.string.viewer_sr_apply).performClick()
+            waitForLensResult()
+        } finally {
+            bitmap.recycle()
+            file.delete()
+        }
+    }
+
+    @Test
+    fun heicStillCanUseFast() {
+        assumeTrue(SmartLensMode.Fast in readSmartLensModels(compose.activity))
+        val file = File.createTempFile("viewer-lens-", ".heic", compose.activity.cacheDir)
+        try {
+            InstrumentationRegistry.getInstrumentation().context.assets.open("smart-lens-still.heic").use { source ->
+                file.outputStream().use { source.copyTo(it) }
+            }
+            showStill(file, "image/heic")
+            openPhotoEnhancement()
+            text(R.string.viewer_sr_apply).performClick()
+            waitForLensResult()
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun animatedGifRequiresPauseAndClearsOnResume() {
+        assumeTrue(SmartLensMode.Fast in readSmartLensModels(compose.activity))
+        val file = File.createTempFile("viewer-lens-animation-", ".gif", compose.activity.cacheDir)
+        try {
+            InstrumentationRegistry.getInstrumentation().context.assets.open("smart-lens-animation.gif").use { source ->
+                file.outputStream().use { source.copyTo(it) }
+            }
+            showStill(file, "image/gif", waitForName = false)
+            compose.onRoot().performTouchInput { click() }
+            compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_pause)), 20_000)
+            openPhotoEnhancement(showControls = false)
+            text(R.string.viewer_sr_pause).assertExists()
+            description(R.string.viewer_adjust_close).performClick()
+            description(R.string.viewer_pause).performClick()
+            description(R.string.viewer_adjust).performClick()
+            text(R.string.viewer_sr_title).performClick()
+            text(R.string.viewer_sr_apply).performClick()
+            waitForLensResult()
+            description(R.string.viewer_adjust_close).performClick()
+            description(R.string.viewer_play).performClick()
+            description(R.string.viewer_sr_move).assertDoesNotExist()
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun embeddedMotionVideoRequiresPauseAndClearsOnResume() {
+        assumeTrue(SmartLensMode.Fast in readSmartLensModels(compose.activity))
+        val file = File.createTempFile("viewer-lens-motion-", ".jpg", compose.activity.cacheDir)
+        try {
+            InstrumentationRegistry.getInstrumentation().context.assets.open("smart-lens-motion-photo.jpg").use { source ->
+                file.outputStream().use { source.copyTo(it) }
+            }
+            showStill(file, "image/jpeg")
+            compose.onRoot().performTouchInput { click() }
+            compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_motion_play)), 20_000)
+            description(R.string.viewer_motion_play).performClick()
+            compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_pause)), 20_000)
+            SystemClock.sleep(700)
+            description(R.string.viewer_pause).performClick()
+            description(R.string.viewer_adjust).performClick()
+            text(R.string.viewer_sr_title).performClick()
+            text(R.string.viewer_sr_fast).performClick()
+            compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_sr_move)), 20_000)
+            description(R.string.viewer_sr_size).performSemanticsAction(SemanticsActions.SetProgress) {
+                assertTrue(it(0.08f))
+            }
+            text(R.string.viewer_sr_apply).performClick()
+            waitForLensResult()
+            description(R.string.viewer_adjust_close).performClick()
+            description(R.string.viewer_play).performClick()
+            description(R.string.viewer_sr_move).assertDoesNotExist()
+        } finally {
+            file.delete()
+        }
+    }
+
+    private fun showStill(file: File, mime: String, waitForName: Boolean = true) {
+        val cover = FolderCover(Uri.fromFile(file), false, MediaRecency(0, 0, 0))
+        val item = AlbumMedia(cover, file.name, mimeType = mime)
+        compose.setContent { MediaViewer(listOf(item), 0, null, null, {}, null, {}, {}) }
+        if (waitForName) compose.waitUntilExactlyOneExists(hasContentDescription(item.name), 20_000)
+    }
+
+    private fun openPhotoEnhancement(showControls: Boolean = true) {
+        if (showControls) compose.onRoot().performTouchInput { click() }
+        compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_adjust)), 15_000)
+        description(R.string.viewer_adjust).performClick()
+        text(R.string.viewer_sr_title).performClick()
+        text(R.string.viewer_sr_fast).performClick()
+    }
+
+    @Test
+    fun fastLensCompletesInTheViewerAndOffHidesTheReticle() {
+        assumeTrue(SmartLensMode.Fast in readSmartLensModels(compose.activity))
+        val file = File.createTempFile("viewer-lens-", ".jpg", compose.activity.cacheDir)
+        val bitmap = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(Color.rgb(140, 90, 70))
+            file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
+            val cover = FolderCover(Uri.fromFile(file), false, MediaRecency(0, 0, 0))
+            val item = AlbumMedia(cover, file.name, mimeType = "image/jpeg")
+            compose.setContent { MediaViewer(listOf(item), 0, null, null, {}, null, {}, {}) }
+            compose.waitUntilExactlyOneExists(hasContentDescription(item.name), 10_000)
+            compose.waitUntil(20_000) { redAtCenter() in 0.52f..0.58f }
+            compose.onRoot().performTouchInput { click() }
+            compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_adjust)), 10_000)
+            description(R.string.viewer_adjust).performClick()
+            text(R.string.viewer_sr_title).performClick()
+            text(R.string.viewer_sr_fast).performClick()
+            text(R.string.viewer_sr_apply).performClick()
+            waitForLensResult()
+            text(R.string.viewer_sr_off).performClick()
+            description(R.string.viewer_sr_move).assertDoesNotExist()
+        } finally {
+            bitmap.recycle()
+            file.delete()
+        }
+    }
+
+    @Test
+    fun videoLensRequiresUserPauseAndClearsOnResume() {
+        checkVideoLens("smart-lens-test-pattern.mp4", false)
+    }
+
+    @Test
+    fun hlgVideoLensCanApplyWhilePaused() {
+        checkVideoLens("smart-lens-hlg.mp4", true)
+    }
+
+    private fun checkVideoLens(asset: String, hdr: Boolean) {
+        assumeTrue(SmartLensMode.Fast in readSmartLensModels(compose.activity))
+        val file = File.createTempFile("viewer-lens-video-", ".mp4", compose.activity.cacheDir)
+        try {
+            InstrumentationRegistry.getInstrumentation().context.assets.open(asset).use { source ->
+                file.outputStream().use { source.copyTo(it) }
+            }
+            val cover = FolderCover(Uri.fromFile(file), true, MediaRecency(0, 0, 0))
+            val item = AlbumMedia(cover, file.name, 160f / 96f, "video/mp4")
+            compose.setContent { MediaViewer(listOf(item), 0, null, null, {}, null, {}, {}) }
+            compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_play)), 20_000)
+            description(R.string.viewer_adjust).performClick()
+            text(R.string.viewer_sr_title).performClick()
+            text(R.string.viewer_sr_fast).performClick()
+            text(R.string.viewer_sr_pause).assertExists()
+            description(R.string.viewer_adjust_close).performClick()
+            description(R.string.viewer_play).performClick()
+            compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_pause)), 20_000)
+            SystemClock.sleep(700)
+            description(R.string.viewer_pause).performClick()
+            description(R.string.viewer_adjust).performClick()
+            text(R.string.viewer_sr_title).performClick()
+            compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_sr_move)), 20_000)
+            description(R.string.viewer_sr_size).performSemanticsAction(SemanticsActions.SetProgress) {
+                assertTrue(it(0.08f))
+            }
+            text(R.string.viewer_sr_apply).performClick()
+            waitForLensResult()
+            if (hdr) compose.runOnIdle { assertEquals(ActivityInfo.COLOR_MODE_HDR, compose.activity.window.colorMode) }
+            description(R.string.viewer_adjust_close).performClick()
+            description(R.string.viewer_play).performClick()
+            description(R.string.viewer_sr_move).assertDoesNotExist()
+        } finally {
+            file.delete()
+        }
+    }
+
+    private fun waitForLensResult() {
+        compose.waitUntilExactlyOneExists(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription, compose.activity.getString(R.string.viewer_sr_applied),
+            ),
+            75_000,
+        )
+    }
+
     private fun description(id: Int) = compose.onNodeWithContentDescription(compose.activity.getString(id))
+    private fun text(id: Int) = compose.onNodeWithText(compose.activity.getString(id))
 
     private fun redAtCenter(): Float = compose.onRoot().captureToImage().toPixelMap().let {
         it[it.width / 2, it.height / 2].red

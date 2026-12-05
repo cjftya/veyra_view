@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -73,13 +74,21 @@ import com.core.veyraview.ui.formatVideoTime
 import kotlin.math.roundToLong
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 internal data class VideoAnalysisPosition(val positionMs: Long = 0, val generation: Long = 0)
 
 @androidx.annotation.OptIn(UnstableApi::class)
-internal class ViewerVideoState {
+internal class ViewerVideoState(
+    private val scope: CoroutineScope,
+    private val lifecycle: Lifecycle?,
+) {
     var player by mutableStateOf<ExoPlayer?>(null)
     var aspectRatio by mutableStateOf<Float?>(null)
+    var sourceFrameSize by mutableStateOf<android.util.Size?>(null)
     var rendered by mutableStateOf(false)
     var playing by mutableStateOf(false)
     var failed by mutableStateOf(false)
@@ -93,6 +102,38 @@ internal class ViewerVideoState {
     var durationMs by mutableLongStateOf(0L)
     var positionMs by mutableLongStateOf(0L)
     var seekable by mutableStateOf(false)
+    var userPausedForSmartLens by mutableStateOf(false)
+        private set
+    var smartLensWork: Job? = null
+    private var pendingResume: Job? = null
+
+    fun invalidateSmartLensFrame() {
+        userPausedForSmartLens = false
+        smartLensWork?.cancel()
+    }
+
+    fun togglePlayback() {
+        val player = player ?: return
+        if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
+            userPausedForSmartLens = player.isPlaying && player.playbackState == Player.STATE_READY && rendered
+            player.pause()
+        } else {
+            if (pendingResume?.isActive == true) return
+            val work = smartLensWork
+            invalidateSmartLensFrame()
+            fun resume() {
+                if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false) return
+                if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
+                player.play()
+            }
+            if (work == null || work.isCompleted) resume()
+            else pendingResume = scope.launch(Dispatchers.Main.immediate) {
+                // The native worker can take a moment to acknowledge cancellation.
+                work.join()
+                resume()
+            }
+        }
+    }
 
     private var lastDropCount = 0
 
@@ -125,7 +166,8 @@ internal class ViewerVideoState {
 internal fun rememberViewerVideo(uri: Uri, muted: Boolean, motion: MotionPhotoVideo? = null): ViewerVideoState {
     val context = LocalContext.current
     val lifecycle = LocalView.current.findViewTreeLifecycleOwner()?.lifecycle
-    val state = remember(uri, lifecycle, motion) { ViewerVideoState() }
+    val scope = rememberCoroutineScope()
+    val state = remember(uri, lifecycle, motion) { ViewerVideoState(scope, lifecycle) }
     val currentMuted by rememberUpdatedState(muted)
 
     DisposableEffect(state) {
@@ -140,6 +182,7 @@ internal fun rememberViewerVideo(uri: Uri, muted: Boolean, motion: MotionPhotoVi
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
+                    state.sourceFrameSize = android.util.Size(videoSize.width, videoSize.height)
                     state.aspectRatio = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
                 }
             }
@@ -163,6 +206,7 @@ internal fun rememberViewerVideo(uri: Uri, muted: Boolean, motion: MotionPhotoVi
                 reason: Int,
             ) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
+                    state.invalidateSmartLensFrame()
                     state.analysisPosition = VideoAnalysisPosition(newPosition.positionMs, state.analysisPosition.generation + 1)
                 }
             }
@@ -170,6 +214,7 @@ internal fun rememberViewerVideo(uri: Uri, muted: Boolean, motion: MotionPhotoVi
             override fun onEvents(player: Player, events: Player.Events) {
                 state.playing = player.playWhenReady && player.playbackState != Player.STATE_ENDED
                 if (motion != null && player.playbackState == Player.STATE_ENDED) state.finished = true
+                if (player.playWhenReady || player.playbackState != Player.STATE_READY) state.invalidateSmartLensFrame()
                 state.advancing = player.isPlaying
                 state.ready = player.playbackState == Player.STATE_READY
                 state.durationMs = player.duration.coerceAtLeast(0L)
@@ -246,7 +291,7 @@ internal fun ViewerVideoControls(
                 playing = false,
                 onClick = {
                     onShowControls()
-                    toggleVideoPlayback(player)
+                    video.togglePlayback()
                 },
                 modifier = Modifier.align(Alignment.Center).size(52.dp)
                     .background(Color.Black.copy(alpha = 0.65f), CircleShape),
@@ -293,7 +338,10 @@ private fun VideoTransportBar(
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp)) {
             Slider(
                 value = fraction,
-                onValueChange = { scrubFraction = it },
+                onValueChange = {
+                    video.invalidateSmartLensFrame()
+                    scrubFraction = it
+                },
                 onValueChangeFinished = {
                     val requestedFraction = scrubFraction
                     if (requestedFraction != null && canSeek) {
@@ -321,7 +369,7 @@ private fun VideoTransportBar(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 VideoPlayButton(
                     playing = video.playing,
-                    onClick = { toggleVideoPlayback(player) },
+                    onClick = { video.togglePlayback() },
                     modifier = Modifier.size(48.dp).background(Color.White.copy(alpha = 0.14f), CircleShape),
                 )
                 Spacer(Modifier.weight(1f))
@@ -351,17 +399,8 @@ private fun TimelineTrack(progress: Float, enabled: Boolean) {
     }
 }
 
-private fun toggleVideoPlayback(player: ExoPlayer) {
-    if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
-        player.pause()
-    } else {
-        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
-        player.play()
-    }
-}
-
 @Composable
-private fun VideoPlayButton(playing: Boolean, onClick: () -> Unit, modifier: Modifier) {
+internal fun VideoPlayButton(playing: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val label = stringResource(if (playing) R.string.viewer_pause else R.string.viewer_play)
     IconButton(onClick, modifier.semantics { contentDescription = label }) {
         if (playing) {
