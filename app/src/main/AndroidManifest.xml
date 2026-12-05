@@ -16,6 +16,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.VeyraView">
+        <activity android:name=".ui.settings.AppSettingsActivity" android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

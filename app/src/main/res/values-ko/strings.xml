@@ -1,4 +1,5 @@
 <resources>
+    <string name="gallery_settings">설정</string>
     <string name="album_badge_gif">움직이는 GIF</string>
     <string name="album_badge_animated_image">움직이는 이미지</string>
     <string name="album_badge_motion_photo">모션 포토</string>

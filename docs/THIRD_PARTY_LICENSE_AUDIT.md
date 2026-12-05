@@ -1,0 +1,55 @@
+# 제3자 라이선스 배포 검토
+
+2026-12-05 기준 로컬과 원격 `main`의 시작 커밋은 `0a10407ea54b9b7b637b251ca8180b828c3d3c2e`입니다. 검토 대상은 `app`의 Android 릴리즈입니다.
+
+## 구성 요소와 고지
+
+[런타임 아카이브 목록](../app/license-notices/runtime-artifacts.txt)에 `releaseRuntimeClasspath`가 제공한 AAR/JAR 82개의 좌표와 SHA-256을 기록했습니다. 앱 목록에는 81개를 표시합니다. Guava의 빈 `listenablefuture` 충돌 방지 아티팩트는 변경을 감지할 수 있도록 기준 목록에 남겨 두었습니다. BOM, 소스·Javadoc 아카이브, 디버그 및 테스트 전용 의존성, `devtool`은 앱 목록에서 제외합니다. R8 최적화 전 릴리즈 런타임 아카이브가 모듈 목록의 기준입니다.
+
+| 앱 목록의 라이브러리 | 모듈 수 | 확인한 고지 |
+| --- | ---: | --- |
+| AndroidX | 48 | Apache-2.0. Graphics Path 1.0.1의 AAR에 있는 네이티브 라이브러리 4개를 ABI별로 등록했습니다. [AndroidX 소스](https://android.googlesource.com/platform/frameworks/support/+/ed87badd2501c7392a31380dde53ce844dab075b/graphics/graphics-path/src/main/cpp/PathIterator.cpp) |
+| Jetpack Compose | 17 | Apache-2.0 및 아카이브 고지. [AndroidX 소스](https://github.com/androidx/androidx) |
+| Media3 | 7 | Apache-2.0. `media3-common:1.11.1` 소스 JAR의 `Sonic.java`에서 Bill Cox와 AOSP 저작권 고지를 확인했습니다. [Media3 LICENSE](https://github.com/androidx/media/blob/release/LICENSE) |
+| Kotlin 표준 라이브러리 | 1 | Apache-2.0. GWT와 Guava에서 가져온 코드의 저작권과 ThreeTen Backport의 BSD-3-Clause 전문을 포함했습니다. [Kotlin 2.2.10 고지](https://github.com/JetBrains/kotlin/blob/v2.2.10/license/README.md) |
+| kotlinx | 3 | Apache-2.0. Coroutines Android/Core와 Serialization Core입니다. [Coroutines](https://github.com/Kotlin/kotlinx.coroutines), [Serialization](https://github.com/Kotlin/kotlinx.serialization) |
+| Guava | 2 | Apache-2.0. Guava와 FailureAccess입니다. [Guava](https://github.com/google/guava) |
+| JetBrains Annotations | 1 | Apache-2.0. [JetBrains Annotations](https://github.com/JetBrains/java-annotations) |
+| JSpecify | 1 | Apache-2.0. [JSpecify 1.0.0](https://central.sonatype.com/artifact/org.jspecify/jspecify/1.0.0) |
+| ONNX Runtime Android | 1 | MIT 및 공급자가 제공한 제3자 고지 전문. Maven AAR와 NuGet 패키지에 있는 Android AAR가 바이트 단위로 일치합니다. [Maven 1.22.0](https://central.sonatype.com/artifact/com.microsoft.onnxruntime/onnxruntime-android/1.22.0), [NuGet 1.22.0](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.22.0) |
+
+ONNX Runtime AAR에는 4개 ABI 각각에 `libonnxruntime.so`와 `libonnxruntime4j_jni.so`가 있습니다. Maven과 NuGet AAR의 동일한 SHA-256은 `04a4617a9c797cf49225595e45b5546081cb34c86ac817581141577d3b7dbfe2`입니다. NuGet의 `LICENSE`와 `ThirdPartyNotices.txt`는 앱 고지 원문과 일치하며, Maven 소스 JAR의 Java 저작권 고지도 함께 제공합니다.
+
+앱 아이콘 및 폴더 로고는 프로젝트의 리소스 이력에서 확인했습니다. 외부 폰트와 셰이더 파일은 `app/src/main`에서 확인되지 않았습니다. 공개 배포 전 개발자가 제품 아이콘과 로고의 사용 권한, 앱 자체의 저작권자와 이용조건을 확정해야 합니다.
+
+## AI 모델
+
+| 모델 | 출처 및 원본 | 변환 및 검토 결과 |
+| --- | --- | --- |
+| Smart Lens Fast | AIMET Model Zoo `1bd2bf5b17cdda9251437c444009b29e1a25054b`. `fast.properties`에 기록된 FP32 체크포인트 SHA-256은 `e732c4f72b47335cdc85c28da307fcb5adb96b24f3328a68efe53f52a3947879`입니다. [원본 라이선스](https://github.com/quic/aimet-model-zoo/blob/1bd2bf5b17cdda9251437c444009b29e1a25054b/LICENSE.md), [체크포인트 릴리즈](https://github.com/quic/aimet-model-zoo/releases/tag/phase_2_january_artifacts) | `scripts/export_smart_lens_fast.py`로 128×128 고정 입력 FP32 ONNX를 생성했습니다. 프로젝트의 BSD-3-Clause LICENSE가 앱의 `fast.LICENSE`와 일치하고, 원본 저장소의 `NOTICE.txt`도 포함됩니다. 공식 릴리즈 첨부 체크포인트 및 변환본에 재배포 권한이 적용되는 근거가 필요합니다. `UNRESOLVED` |
+| Smart Lens Ultra | Swin2SR `6f25d7689813f7dd12c5a212b638066fa71bc9e6`. 실제 변환 원본은 `Swin2SR_RealworldSR_X4_64_BSRGAN_PSNR.pth`입니다. `ultra.properties`의 원본 SHA-256은 `2b7afb6ba8c076f7a4987001c142b7bc5f23bf229125775eee599faf5bf7c40e`입니다. [원본 라이선스](https://github.com/mv-lab/swin2sr/blob/6f25d7689813f7dd12c5a212b638066fa71bc9e6/LICENSE), [체크포인트 릴리즈](https://github.com/mv-lab/swin2sr/releases/tag/v0.0.1) | `scripts/export_smart_lens_ultra.py`로 64×64 고정 입력 ONNX를 생성했습니다. 내부 텐서 일부는 FP16이고 입출력은 FP32입니다. 앱의 `ultra.LICENSE`와 원본 Apache-2.0 문서가 일치합니다. 실제 체크포인트와 기반 모델에서 이어지는 재배포 조건 확인이 필요합니다. `UNRESOLVED` |
+| 자동 색상 보정 | Image-Adaptive 3DLUT `b491f6df64a588864739a157db271e5c848e1805`. 다운로드한 `classifier.pth`의 SHA-256은 `bae9865395625ecae58cfe86147e521093bb1e29e7b2544e02adb238b8035021`, `LUTs.pth`의 SHA-256은 `c1bb2bc4b7239c1a7e96159f5923123ba796b1fceb0b8c3132b423ea825b821a`입니다. [sRGB 체크포인트](https://github.com/HuiZeng/Image-Adaptive-3DLUT/tree/b491f6df64a588864739a157db271e5c848e1805/pretrained_models/sRGB), [원본 라이선스](https://github.com/HuiZeng/Image-Adaptive-3DLUT/blob/b491f6df64a588864739a157db271e5c848e1805/LICENSE) | `scripts/convert_adaptive_lut.py`로 ONNX 분류기와 little-endian FP32 LUT를 생성했습니다. 앱의 LICENSE와 원본 Apache-2.0 문서가 일치합니다. 저장소에 포함된 두 가중치와 변환본에 적용되는 재배포 조건 확인이 필요합니다. `UNRESOLVED` |
+
+앱에 포함된 변환본은 현재 SHA-256을 [매니페스트](../app/license-notices/manifest.json)에 기록했습니다. 변환 설정과 기존 검증 결과는 [Smart Lens 검증 보고서](../SMART_LENS_VALIDATION.md)에 있습니다.
+
+AIMET Model Zoo의 원본 `NOTICE.txt` SHA-256은 `70905c309d9beb01f03e6ddc5040fcfa93fc6f2dc4c27929b9fdfd4033f1bce9`입니다. 앱에는 원문의 잘못 인코딩된 UTF-8 바이트 시퀀스 한 곳을 표준 대체 문자(`�`)로 표시한 전문을 포함했습니다. [원본 NOTICE](https://github.com/quic/aimet-model-zoo/blob/1bd2bf5b17cdda9251437c444009b29e1a25054b/NOTICE.txt)
+
+## 빌드와 패키지 검증
+
+- `generateReleaseLicenseNotices`는 릴리즈 의존성을 해석하고 AAR/JAR의 내장 고지를 수집합니다. 매니페스트의 수동 고지와 변환 모델의 원문을 함께 사용합니다. 고지 생성 중 별도의 웹 조회는 필요하지 않습니다.
+- `verifyReleaseLicenses`는 의존성 좌표·버전·해시, 누락된 원문, 네이티브 ABI, 모델 해시 및 재배포 검토 상태를 검사합니다. 새 라이브러리의 실제 라이선스와 원문을 확인한 뒤 목록을 갱신합니다. 기본 허용 범위를 벗어나는 조건은 별도의 검토 근거를 기록합니다.
+- `verifyReleaseLicensePackaging`은 배포용 APK/AAB에서 모델과 고지의 바이트 및 네이티브 파일 목록을 대조합니다. APK와 AAB의 각 패키징 검사는 `assembleRelease`와 `bundleRelease`에 연결되어 있습니다. 소스 트리에 별도 릴리즈 CI 정의가 없으므로 같은 Gradle 태스크가 배포 빌드의 진입점입니다.
+- `app/build/reports/license-notices/THIRD_PARTY_NOTICES.txt`는 앱 내 고지와 같은 원문에서 생성하는 배포용 문서입니다.
+
+## 검증 결과
+
+| 확인 | 결과 |
+| --- | --- |
+| `:app:dependencies --configuration releaseRuntimeClasspath` | 성공. 실제 해석된 AAR/JAR를 SHA-256 기준 목록과 대조했습니다. |
+| `:app:testDebugUnitTest`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest` | 성공. JVM 테스트 42개 통과, 디버그 및 계측 테스트 APK 생성. |
+| 새 디버그 APK 내부 검사 | 3개 모델, 9개 라이브러리 그룹, 81개 라이브러리 모듈, 12개 네이티브 `.so` 및 고지 원문 15개를 확인했습니다. 새로 포함된 고지와 인덱스의 압축 용량은 83,413바이트(약 81.5 KiB)입니다. |
+| 실패 모의 검증 | 별도의 테스트 복사본에서 고지 원문 누락, 미등록 의존성, 의존성 버전 변경, 미검토 GPL 조건, 변환 모델 해시 변경을 모두 감지했습니다. APK에서 ONNX Runtime 제3자 고지를 제거했을 때 패키지 검사도 실패했습니다. |
+| `:app:assembleRelease :app:bundleRelease` | 의존 관계를 확인했습니다. 실제 실행은 AI 가중치 3종의 재배포 검증 단계에서 차단되었습니다. 새 릴리즈 APK/AAB 내부 검사는 `NOT_RUN`입니다. |
+| Android 36 기기 기능 확인 | 별도로 만든 에뮬레이터에서 비행기 모드를 켜고 Wi-Fi를 끈 상태로 테스트했습니다. 라이트 모드와 글자 크기 130%의 다크 모드에서 앱 버전, 목록과 상세 화면 이동, Fast 원문과 ONNX Runtime 제3자 고지, 상세 화면 재생성 후 스크롤 위치 복원, 뒤로 가기를 확인했습니다. 물리 회전 중 화면 복원과 렌더링 지연 시간은 측정하지 않았습니다. |
+
+**공개 배포 보류.** Fast, Ultra, Adaptive LUT 가중치와 변환본의 재배포 근거를 확인해야 합니다. 앱 자체의 저작권자와 이용조건도 개발자가 확정해야 합니다.

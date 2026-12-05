@@ -1,0 +1,13 @@
+Kotlin standard library 2.2.10
+Copyright 2010-2024 JetBrains s.r.o. and Kotlin Programming Language contributors.
+
+Kotlin collections contain code derived from GWT.
+Copyright (C) 2007-08 Google Inc.
+
+UnsignedJVM.kt contains code derived from Guava's UnsignedLongs.
+Copyright (C) 2011 The Guava Authors.
+
+The GWT and Guava components use the Apache License, Version 2.0.
+Kotlin time contains code derived from ThreeTen Backport under the BSD 3-Clause License.
+
+Source: https://github.com/JetBrains/kotlin/blob/v2.2.10/license/README.md

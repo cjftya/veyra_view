@@ -1,6 +1,24 @@
+import com.android.build.api.artifact.SingleArtifact
+import groovy.lang.Closure
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+}
+
+apply(from = rootProject.file("gradle/license-notices.gradle"))
+
+androidComponents.onVariants { variant ->
+    val configureLicenseNotices = extra["configureLicenseNotices"] as Closure<*>
+    if (variant.name == "release") {
+        configureLicenseNotices.call(
+            variant,
+            variant.artifacts.get(SingleArtifact.APK),
+            variant.artifacts.get(SingleArtifact.BUNDLE),
+        )
+    } else {
+        configureLicenseNotices.call(variant, null, null)
+    }
 }
 
 android {

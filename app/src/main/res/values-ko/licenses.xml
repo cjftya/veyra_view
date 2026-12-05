@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_permissions">앱 권한</string>
+    <string name="settings_about">앱 정보</string>
+    <string name="settings_version">앱 버전</string>
+    <string name="settings_back">뒤로</string>
+    <string name="licenses_title">라이선스 및 법적 고지</string>
+    <string name="licenses_intro">Veyra View에 포함된 외부 구성 요소의 라이선스 및 저작권 정보입니다.</string>
+    <string name="licenses_models">AI 모델</string>
+    <string name="licenses_libraries">오픈소스 라이브러리</string>
+    <string name="licenses_other">기타 제3자 고지</string>
+    <string name="licenses_component_versions">포함된 모듈 및 버전</string>
+    <string name="licenses_sources">출처</string>
+    <string name="licenses_loading">고지를 불러오는 중…</string>
+    <string name="licenses_index_error">라이선스 목록을 불러올 수 없습니다.</string>
+    <string name="licenses_entry_error">이 라이선스 항목을 불러올 수 없습니다.</string>
+    <string name="licenses_document_error">%1$s 파일을 읽을 수 없습니다.</string>
+    <string name="licenses_link_error">링크를 열 수 없습니다.</string>
+    <string name="licenses_adaptive_lut">자동 색상 보정</string>
+    <string name="licenses_license">라이선스</string>
+    <string name="licenses_notice">고지</string>
+    <string name="licenses_third_party">제3자 고지</string>
+</resources>

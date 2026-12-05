@@ -1,0 +1,311 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
+
+class LicenseArtifact {
+    @Input String coordinate
+    @InputFile @PathSensitive(PathSensitivity.NONE) File archive
+}
+
+abstract class GenerateLicenseNotices extends DefaultTask {
+    @Nested abstract ListProperty<LicenseArtifact> getRuntimeArtifacts()
+    @InputDirectory @PathSensitive(PathSensitivity.RELATIVE) abstract DirectoryProperty getCatalogDirectory()
+    @InputDirectory @PathSensitive(PathSensitivity.RELATIVE) abstract DirectoryProperty getSourceAssets()
+    @OutputDirectory abstract DirectoryProperty getOutputAssets()
+    @OutputDirectory abstract DirectoryProperty getReportDirectory()
+
+    @TaskAction
+    void generate() {
+        def catalog = catalogDirectory.get().asFile
+        def source = sourceAssets.get().asFile
+        def output = outputAssets.get().asFile
+        def report = reportDirectory.get().asFile
+        def manifest = new JsonSlurper().parse(new File(catalog, 'manifest.json'))
+        def problems = []
+        def entries = manifest.entries.collect { entry ->
+            if (!entry.review?.startsWith('VERIFIED: ')) {
+                problems << "${entry.id} (${entry.revision}): ${entry.review ?: 'Missing redistribution review.'}"
+            }
+            entry.findAll { key, value -> key != 'review' } + [components: []]
+        }
+
+        output.deleteDir()
+        new File(output, 'licenses').mkdirs()
+        report.mkdirs()
+
+        def expected = new File(catalog, 'runtime-artifacts.txt').readLines('UTF-8')
+            .findAll { it.trim() && !it.startsWith('#') }
+            .collectEntries { line -> line.split(/\s+/, 2).toList() }
+        def actual = new TreeMap<String, String>()
+        def libraries = [:]
+        def nativeLibraries = [] as Set
+
+        runtimeArtifacts.get().each { artifact ->
+            def coordinate = artifact.coordinate
+            def group = coordinate.split(':', 2).first()
+            def archive = artifact.archive
+            def hash = archive.withInputStream { GenerateLicenseNotices.digest(it) }
+            def previousHash = actual.putIfAbsent(coordinate, hash)
+            if (previousHash == hash) return
+            if (previousHash != null) problems << "Multiple different archives for ${coordinate} (${archive.name})."
+            if (!expected.containsKey(coordinate)) {
+                problems << "Unregistered release dependency ${coordinate} (${archive.name}). Review its license and update runtime-artifacts.txt."
+            } else if (expected[coordinate] != hash) {
+                problems << "SHA-256 changed for ${coordinate} (${archive.name}). Review the replacement archive."
+            }
+
+            if (coordinate in manifest.emptyArtifacts) return
+            def library = manifest.libraries.find { group in (it.groups ?: []) } ?:
+                manifest.libraries.findAll { rule -> rule.groupPrefixes?.any { group.startsWith(it) } }
+                    .max { rule -> rule.groupPrefixes.find { group.startsWith(it) }.length() }
+            if (!library) problems << "Missing license rule for ${coordinate}. Register its source and notices in manifest.json."
+            def id = library?.id ?: group
+            if (!libraries.containsKey(id)) {
+                def documents = []
+                if (library) {
+                    documents << GenerateLicenseNotices.copyText(catalog, output, library.licenseFile, 'LICENSE', problems)
+                    library.additionalDocuments?.each { doc ->
+                        def document = GenerateLicenseNotices.copyText(catalog, output, doc.file, doc.type, problems)
+                        if (doc.name) document.name = doc.name
+                        documents << document
+                    }
+                    def canUseStandardReview = library.license in ['Apache-2.0', 'MIT', 'BSD-2-Clause', 'BSD-3-Clause']
+                    if ((library.review || !canUseStandardReview) && !library.review?.startsWith('VERIFIED: ')) {
+                        problems << "${coordinate}: ${library.review ?: "Explicit review required for ${library.license}."}"
+                    }
+                }
+                libraries[id] = [id: "library-${id}", category: 'LIBRARY',
+                    displayName: library?.displayName ?: group, upstreamName: library?.displayName ?: group,
+                    sources: library ? [library.source] : [], components: [], documents: documents]
+                if (library) {
+                    libraries[id].license = ['Apache-2.0': 'Apache-2.0 (Apache License 2.0)',
+                        'MIT': 'MIT (MIT License)'].get(library.license, library.license)
+                }
+            }
+            def entry = libraries[id]
+            entry.components << coordinate
+            if (!(archive.name.endsWith('.aar') || archive.name.endsWith('.jar'))) {
+                problems << "Unsupported release archive for ${coordinate}: ${archive.name}. Review its contents."
+            } else {
+                new ZipFile(archive).withCloseable { zip ->
+                    zip.entries().each { member ->
+                        if (member.directory) return
+                        if (member.name.startsWith('jni/') && member.name.endsWith('.so')) {
+                            nativeLibraries << member.name.substring(4)
+                        }
+                        if (GenerateLicenseNotices.noticeType(member.name)) {
+                            zip.getInputStream(member).withCloseable {
+                                GenerateLicenseNotices.addEmbeddedNotice(entry, output, member.name, it.readAllBytes())
+                            }
+                        }
+                        if (archive.name.endsWith('.aar') && member.name.endsWith('.jar')) {
+                            new ZipInputStream(zip.getInputStream(member)).withCloseable { nested ->
+                                for (def item = nested.nextEntry; item != null; item = nested.nextEntry) {
+                                    if (!item.directory && GenerateLicenseNotices.noticeType(item.name)) {
+                                        GenerateLicenseNotices.addEmbeddedNotice(entry, output, item.name, nested.readAllBytes())
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        (expected.keySet() - actual.keySet()).sort().each {
+            problems << "Registered archive ${it} is absent from releaseRuntimeClasspath. Update runtime-artifacts.txt."
+        }
+        def expectedNative = manifest.nativeLibraries as Set
+        if (expectedNative != nativeLibraries) {
+            problems << "Native libraries changed. Added: ${nativeLibraries - expectedNative}; missing: ${expectedNative - nativeLibraries}. Review the ABI inventory in manifest.json."
+        }
+
+        entries.addAll(libraries.values().sort { it.displayName.toLowerCase(Locale.ROOT) })
+        entries.findAll { it.category == 'LIBRARY' }.each { it.components.sort() }
+        def documents = entries.collectMany { it.documents }.unique { it.path }
+        documents.each { document ->
+            def file = document.path.startsWith('licenses/') ? new File(output, document.path) : new File(source, document.path)
+            if (!GenerateLicenseNotices.readableText(file)) problems << "Missing, empty or invalid UTF-8 notice: ${document.path}. Restore the original text."
+        }
+
+        def trackedAssets = manifest.assetHashes.keySet() + documents.findAll { !it.path.startsWith('licenses/') }.collect { it.path }
+        source.eachFileRecurse(groovy.io.FileType.FILES) { file ->
+            def path = source.toPath().relativize(file.toPath()).toString().replace('\\', '/')
+            if (!(path in trackedAssets)) problems << "Unregistered bundled asset ${path}. Document its origin before release."
+        }
+        manifest.assetHashes.each { path, hash ->
+            def file = new File(source, path)
+            def current = !file.isFile() ? null : path.endsWith('.properties') ?
+                GenerateLicenseNotices.digest(new ByteArrayInputStream(file.getText('UTF-8').replace('\r\n', '\n').getBytes('UTF-8'))) :
+                file.withInputStream { GenerateLicenseNotices.digest(it) }
+            if (current != hash) problems << "Missing or modified asset ${path}. Verify its provenance and SHA-256."
+        }
+
+        new File(output, 'licenses/index.json').setText(JsonOutput.prettyPrint(JsonOutput.toJson([
+            schemaVersion: 1, entries: entries
+        ])) + '\n', 'UTF-8')
+        new File(report, 'runtime-artifacts.txt').setText(actual.collect { key, value -> "${key} ${value}\n" }.join(), 'UTF-8')
+        new File(report, 'release-findings.txt').setText(problems.join('\n'), 'UTF-8')
+        new File(report, 'THIRD_PARTY_NOTICES.txt').withWriter('UTF-8') { writer ->
+            entries.each { entry ->
+                writer.write("${entry.displayName} — ${entry.upstreamName}\n")
+                if (entry.license) writer.write("${entry.license}\n")
+                if (entry.revision) writer.write("${entry.revision}\n")
+                (entry.components + entry.sources + entry.documents.collect { it.path }).each { writer.write("${it}\n") }
+                writer.write('\n')
+            }
+            documents.each { document ->
+                def root = document.path.startsWith('licenses/') ? output : source
+                def file = new File(root, document.path)
+                writer.write("\n===== ${document.path} =====\n")
+                if (GenerateLicenseNotices.readableText(file)) writer.write(file.getText('UTF-8'))
+                else writer.write('[Notice unavailable]\n')
+            }
+        }
+        if (!problems.isEmpty()) logger.warn("License review has ${problems.size()} findings. See ${new File(report, 'release-findings.txt')}.")
+    }
+
+    static Map copyText(File catalog, File output, String name, String type, List problems) {
+        def path = "licenses/upstream/${name}".toString()
+        def input = new File(catalog, "upstream/${name}")
+        def target = new File(output, path)
+        if (input.isFile()) {
+            target.parentFile.mkdirs()
+            target.bytes = input.bytes
+        } else {
+            problems << "Missing upstream ${type}: ${input.name}. Restore the published document."
+        }
+        [type: type, path: path]
+    }
+
+    static String noticeType(String path) {
+        def name = path.toLowerCase(Locale.ROOT).tokenize('/').last()
+        if (name ==~ /third[_. -]?party[_. -]?notices?([_.-].*)?/) return 'THIRD_PARTY'
+        if (name ==~ /(?:notices?|copyright)([_.-].*)?/) return 'NOTICE'
+        if (name ==~ /(?:licen[sc]es?|copying)([_.-].*)?|al2\.0|lgpl2\.1/) return 'LICENSE'
+        null
+    }
+
+    static void addEmbeddedNotice(Map entry, File output, String name, byte[] bytes) {
+        def path = "licenses/embedded/${digest(new ByteArrayInputStream(bytes))}.txt".toString()
+        def document = [type: noticeType(name), path: path]
+        if (!entry.documents.contains(document)) entry.documents << document
+        def file = new File(output, path)
+        file.parentFile.mkdirs()
+        file.bytes = bytes
+    }
+
+    static boolean readableText(File file) {
+        if (!file.isFile()) return false
+        try {
+            return !StandardCharsets.UTF_8.newDecoder()
+                .decode(java.nio.ByteBuffer.wrap(file.bytes)).toString().trim().isEmpty()
+        } catch (java.nio.charset.CharacterCodingException ignored) {
+            return false
+        }
+    }
+
+    static String digest(InputStream input) {
+        def sha = MessageDigest.getInstance('SHA-256')
+        def buffer = new byte[64 * 1024]
+        for (int size = input.read(buffer); size != -1; size = input.read(buffer)) sha.update(buffer, 0, size)
+        HexFormat.of().formatHex(sha.digest())
+    }
+}
+
+abstract class VerifyReleaseLicenses extends DefaultTask {
+    @InputFile @PathSensitive(PathSensitivity.NONE) abstract RegularFileProperty getFindings()
+
+    @TaskAction
+    void verify() {
+        def problems = findings.get().asFile.getText('UTF-8')
+        if (problems.trim()) throw new GradleException("Release license verification failed:\n${problems}")
+    }
+}
+
+abstract class VerifyPackagedNotices extends DefaultTask {
+    @InputFiles @PathSensitive(PathSensitivity.RELATIVE) abstract ConfigurableFileCollection getPackages()
+    @InputDirectory @PathSensitive(PathSensitivity.RELATIVE) abstract DirectoryProperty getSourceAssets()
+    @InputDirectory @PathSensitive(PathSensitivity.RELATIVE) abstract DirectoryProperty getGeneratedAssets()
+    @InputFile @PathSensitive(PathSensitivity.NONE) abstract RegularFileProperty getManifestFile()
+
+    @TaskAction
+    void verify() {
+        def manifest = new JsonSlurper().parse(manifestFile.get().asFile)
+        def archives = packages.asFileTree.files.findAll { it.name.endsWith('.apk') || it.name.endsWith('.aab') }
+        if (archives.isEmpty()) throw new GradleException('Release APK/AAB for license packaging verification was not found.')
+        archives.each { archive ->
+            def prefix = archive.name.endsWith('.aab') ? 'base/' : ''
+            new ZipFile(archive).withCloseable { zip ->
+                [sourceAssets, generatedAssets].each { property ->
+                    def root = property.get().asFile
+                    root.eachFileRecurse(groovy.io.FileType.FILES) { file ->
+                        def path = root.toPath().relativize(file.toPath()).toString().replace('\\', '/')
+                        def item = zip.getEntry("${prefix}assets/${path}")
+                        def actualHash = item ? zip.getInputStream(item).withCloseable { GenerateLicenseNotices.digest(it) } : null
+                        def expectedHash = file.withInputStream { GenerateLicenseNotices.digest(it) }
+                        if (actualHash != expectedHash) throw new GradleException("${archive.name}: missing or modified assets/${path}.")
+                    }
+                }
+                def nativePrefix = "${prefix}lib/"
+                def actualNative = zip.entries().findAll { it.name.startsWith(nativePrefix) && it.name.endsWith('.so') }
+                    .collect { it.name.substring(nativePrefix.length()) } as Set
+                def expectedNative = manifest.nativeLibraries as Set
+                if (actualNative != expectedNative) {
+                    throw new GradleException("${archive.name}: unexpected native inventory. Added: ${actualNative - expectedNative}; missing: ${expectedNative - actualNative}.")
+                }
+            }
+        }
+    }
+}
+
+def catalogLocation = layout.projectDirectory.dir('license-notices')
+def sourceAssetsLocation = layout.projectDirectory.dir('src/main/assets')
+def generateNotices = tasks.register('generateReleaseLicenseNotices', GenerateLicenseNotices) {
+    catalogDirectory.set(catalogLocation)
+    sourceAssets.set(sourceAssetsLocation)
+    outputAssets.set(layout.buildDirectory.dir('generated/release-license-notices/assets'))
+    reportDirectory.set(layout.buildDirectory.dir('reports/license-notices'))
+}
+def verifyNotices = tasks.register('verifyReleaseLicenses', VerifyReleaseLicenses) {
+    findings.set(generateNotices.flatMap { it.reportDirectory.file('release-findings.txt') })
+}
+
+ext.configureLicenseNotices = { variant, apk, bundle ->
+    variant.sources.assets.addGeneratedSourceDirectory(generateNotices, { it.outputAssets })
+    if (variant.name != 'release') return
+
+    def resolved = variant.runtimeConfiguration.incoming.artifacts.resolvedArtifacts
+    generateNotices.configure {
+        runtimeArtifacts.set(resolved.map { artifacts ->
+            artifacts.findAll { !it.file.name.endsWith('-sources.jar') && !it.file.name.endsWith('-javadoc.jar') }.collect { artifact ->
+                def component = artifact.id.componentIdentifier
+                def coordinate = component instanceof ModuleComponentIdentifier ?
+                    "${component.group}:${component.module}:${component.version}".toString() : component.displayName
+                new LicenseArtifact(coordinate: coordinate, archive: artifact.file)
+            }.sort { it.coordinate }
+        })
+    }
+    tasks.matching { it.name == 'preReleaseBuild' }.configureEach { dependsOn(verifyNotices) }
+
+    def configurePackagingCheck = { task, artifact ->
+        task.packages.from(artifact)
+        task.sourceAssets.set(sourceAssetsLocation)
+        task.generatedAssets.set(generateNotices.flatMap { it.outputAssets })
+        task.manifestFile.set(catalogLocation.file('manifest.json'))
+    }
+    def verifyApk = tasks.register('verifyReleaseApkNotices', VerifyPackagedNotices) {
+        configurePackagingCheck(it, apk)
+    }
+    def verifyBundle = tasks.register('verifyReleaseBundleNotices', VerifyPackagedNotices) {
+        configurePackagingCheck(it, bundle)
+    }
+    tasks.matching { it.name == 'assembleRelease' }.configureEach { dependsOn(verifyApk) }
+    tasks.matching { it.name == 'bundleRelease' }.configureEach { dependsOn(verifyBundle) }
+    tasks.register('verifyReleaseLicensePackaging') { dependsOn(verifyApk, verifyBundle) }
+}

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_permissions">App permissions</string>
+    <string name="settings_about">About</string>
+    <string name="settings_version">App version</string>
+    <string name="settings_back">Back</string>
+    <string name="licenses_title">Licenses &amp; Legal Notices</string>
+    <string name="licenses_intro">License and copyright information for third-party components included in Veyra View.</string>
+    <string name="licenses_models">AI models</string>
+    <string name="licenses_libraries">Open-source libraries</string>
+    <string name="licenses_other">Other third-party notices</string>
+    <string name="licenses_component_versions">Included modules and versions</string>
+    <string name="licenses_sources">Sources</string>
+    <string name="licenses_loading">Loading notices…</string>
+    <string name="licenses_index_error">Couldn’t load the license list.</string>
+    <string name="licenses_entry_error">Couldn’t load this license entry.</string>
+    <string name="licenses_document_error">Couldn’t read %1$s.</string>
+    <string name="licenses_link_error">Couldn’t open the link.</string>
+    <string name="licenses_adaptive_lut">Automatic color adjustment</string>
+    <string name="licenses_license">License</string>
+    <string name="licenses_notice">Notice</string>
+    <string name="licenses_third_party">Third-party notices</string>
+</resources>

@@ -39,3 +39,16 @@ Android Studio에서 프로젝트를 열고 Gradle을 동기화한 뒤 `app` 구
 ```
 
 Windows에서는 `gradlew.bat :app:assembleDebug`를 사용합니다.
+
+## 라이선스 및 법적 고지
+
+폴더 화면의 더보기 메뉴에서 **설정 → 앱 정보 → 라이선스 및 법적 고지**를 열 수 있습니다. 모델과 라이브러리의 고지 원문은 APK에 포함됩니다.
+
+Gradle은 `releaseRuntimeClasspath`에서 배포용 AAR/JAR를 확인하고, 아카이브 안에 들어 있는 고지와 `app/license-notices/`의 원문을 모아 고지 목록을 생성합니다. 모델의 LICENSE와 NOTICE는 `app/src/main/assets/`의 원문을 그대로 사용합니다. 새 라이브러리나 모델을 추가하거나 업데이트하면 출처와 재배포 조건을 검토한 뒤 `app/license-notices/manifest.json`, `runtime-artifacts.txt` 및 [배포 검토 기록](docs/THIRD_PARTY_LICENSE_AUDIT.md)을 갱신합니다.
+
+```sh
+./gradlew :app:generateReleaseLicenseNotices :app:verifyReleaseLicenses
+./gradlew :app:assembleRelease :app:bundleRelease
+```
+
+고지 전문을 모은 배포용 파일과 검증 결과는 `app/build/reports/license-notices/`에 생성됩니다. `assembleRelease`와 `bundleRelease`는 재배포 검증을 통과한 후 패키지의 고지와 파일 목록을 검사합니다. 현재 공개 배포는 AI 가중치 3종의 재배포 조건 확인을 기다리고 있습니다.

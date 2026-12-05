@@ -1,0 +1,105 @@
+{
+  "entries": [
+    {
+      "id": "smart-lens-fast",
+      "category": "AI_MODEL",
+      "displayName": "Smart Lens Fast",
+      "upstreamName": "QuickSRNet Large 3x",
+      "revision": "1bd2bf5b17cdda9251437c444009b29e1a25054b",
+      "license": "BSD-3-Clause (BSD 3-Clause License)",
+      "sources": [
+        "https://github.com/quic/aimet-model-zoo/tree/1bd2bf5b17cdda9251437c444009b29e1a25054b/aimet_zoo_torch/quicksrnet",
+        "https://github.com/quic/aimet-model-zoo/releases/download/phase_2_january_artifacts/quicksrnet_large_3x_checkpoint_float32.pth.tar"
+      ],
+      "documents": [
+        {"type": "LICENSE", "path": "smart_lens/fast.LICENSE"},
+        {"type": "NOTICE", "path": "smart_lens/fast.NOTICE"},
+        {"type": "THIRD_PARTY", "path": "smart_lens/fast.UPSTREAM-NOTICE.txt", "name": "AIMET Model Zoo"}
+      ],
+      "review": "UNRESOLVED: confirm that BSD-3-Clause applies to redistribution of the published FP32 checkpoint and its ONNX conversion."
+    },
+    {
+      "id": "smart-lens-ultra",
+      "category": "AI_MODEL",
+      "displayName": "Smart Lens Ultra",
+      "upstreamName": "Swin2SR Real-World x4, BSRGAN-PSNR",
+      "revision": "6f25d7689813f7dd12c5a212b638066fa71bc9e6",
+      "license": "Apache-2.0 (Apache License 2.0)",
+      "sources": [
+        "https://github.com/mv-lab/swin2sr/tree/6f25d7689813f7dd12c5a212b638066fa71bc9e6",
+        "https://github.com/mv-lab/swin2sr/releases/download/v0.0.1/Swin2SR_RealworldSR_X4_64_BSRGAN_PSNR.pth"
+      ],
+      "documents": [
+        {"type": "LICENSE", "path": "smart_lens/ultra.LICENSE"},
+        {"type": "NOTICE", "path": "smart_lens/ultra.NOTICE"}
+      ],
+      "review": "UNRESOLVED: confirm redistribution terms for this checkpoint and any inherited conditions from the base models."
+    },
+    {
+      "id": "adaptive-lut",
+      "category": "AI_MODEL",
+      "displayName": "Automatic color adjustment",
+      "upstreamName": "Image-Adaptive 3DLUT",
+      "revision": "b491f6df64a588864739a157db271e5c848e1805",
+      "license": "Apache-2.0 (Apache License 2.0)",
+      "sources": [
+        "https://github.com/HuiZeng/Image-Adaptive-3DLUT/tree/b491f6df64a588864739a157db271e5c848e1805",
+        "https://github.com/HuiZeng/Image-Adaptive-3DLUT/tree/b491f6df64a588864739a157db271e5c848e1805/pretrained_models/sRGB"
+      ],
+      "documents": [
+        {"type": "LICENSE", "path": "adaptive_lut/LICENSE"},
+        {"type": "NOTICE", "path": "adaptive_lut/NOTICE"}
+      ],
+      "review": "UNRESOLVED: confirm redistribution terms for both sRGB pretrained weights and their converted outputs."
+    }
+  ],
+  "libraries": [
+    {"id":"androidx", "displayName":"AndroidX", "groupPrefixes":["androidx."], "source":"https://developer.android.com/jetpack/androidx", "license":"Apache-2.0", "licenseFile":"Apache-2.0.txt"},
+    {"id":"compose", "displayName":"Jetpack Compose", "groupPrefixes":["androidx.compose."], "source":"https://developer.android.com/jetpack/compose", "license":"Apache-2.0", "licenseFile":"Apache-2.0.txt"},
+    {
+      "id":"media3", "displayName":"Media3", "groups":["androidx.media3"],
+      "source":"https://github.com/androidx/media", "license":"Apache-2.0", "licenseFile":"Apache-2.0.txt",
+      "additionalDocuments":[{"type":"NOTICE", "file":"media3-sonic-NOTICE.txt", "name":"Sonic"}]
+    },
+    {"id":"guava", "displayName":"Guava", "groups":["com.google.guava"], "source":"https://github.com/google/guava", "license":"Apache-2.0", "licenseFile":"Apache-2.0.txt"},
+    {"id":"jspecify", "displayName":"JSpecify", "groups":["org.jspecify"], "source":"https://github.com/jspecify/jspecify", "license":"Apache-2.0", "licenseFile":"Apache-2.0.txt"},
+    {"id":"jetbrains-annotations", "displayName":"JetBrains Annotations", "groups":["org.jetbrains"], "source":"https://github.com/JetBrains/java-annotations", "license":"Apache-2.0", "licenseFile":"Apache-2.0.txt"},
+    {
+      "id":"kotlin", "displayName":"Kotlin", "groups":["org.jetbrains.kotlin"],
+      "source":"https://github.com/JetBrains/kotlin/blob/v2.2.10/license/README.md",
+      "license":"Apache-2.0", "licenseFile":"Apache-2.0.txt",
+      "additionalDocuments":[
+        {"type":"NOTICE", "file":"kotlin-stdlib-NOTICE.txt"},
+        {"type":"THIRD_PARTY", "file":"kotlin-threetenbp_license.txt", "name":"ThreeTen Backport · BSD-3-Clause"}
+      ]
+    },
+    {"id":"kotlinx", "displayName":"Kotlin libraries (kotlinx)", "groups":["org.jetbrains.kotlinx"], "source":"https://github.com/Kotlin", "license":"Apache-2.0", "licenseFile":"Apache-2.0.txt"},
+    {
+      "id":"onnxruntime", "displayName":"ONNX Runtime", "groups":["com.microsoft.onnxruntime"],
+      "source":"https://central.sonatype.com/artifact/com.microsoft.onnxruntime/onnxruntime-android/1.22.0",
+      "license":"MIT", "licenseFile":"onnxruntime-LICENSE.txt",
+      "additionalDocuments":[
+        {"type":"NOTICE", "file":"onnxruntime-java-NOTICE.txt", "name":"ONNX Runtime Java"},
+        {"type":"THIRD_PARTY", "file":"onnxruntime-ThirdPartyNotices.txt"}
+      ],
+      "review":"VERIFIED: Microsoft.ML.OnnxRuntime 1.22.0 on NuGet contains the byte-identical Android AAR and publishes both notices."
+    }
+  ],
+  "emptyArtifacts": ["com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava"],
+  "assetHashes": {
+    "adaptive_lut/basis.rgbf32":"f2279e4b88cd9d5e50c2f72e37b99a7dad050ac5b32af8add5b0f933448594d7",
+    "adaptive_lut/classifier.onnx":"aebe714e4cee3e15f980fbbdfffb98c921b9cd0873ff16fd7a0f0f9b986efdec",
+    "smart_lens/fast.onnx":"a48aff00a278b166543e24aecd3f6a36910e0977d2f88c128dc85356b3c4c5af",
+    "smart_lens/fast.properties":"c313c200554b1033d1ec49e93feae272cb4ec3bf15abddcaf672d13673c22c6f",
+    "smart_lens/ultra.onnx":"26b5b9272cccc16e168df34813ae1b1b77ccfacb3fbe4919c028810f6f7c0ffc",
+    "smart_lens/ultra.properties":"b1d92ddff453da69e5e8be17ebfd9f4477c99a26dc49c036778a6651fa19158a"
+  },
+  "nativeLibraries": [
+    "arm64-v8a/libandroidx.graphics.path.so", "armeabi-v7a/libandroidx.graphics.path.so",
+    "x86/libandroidx.graphics.path.so", "x86_64/libandroidx.graphics.path.so",
+    "arm64-v8a/libonnxruntime.so", "arm64-v8a/libonnxruntime4j_jni.so",
+    "armeabi-v7a/libonnxruntime.so", "armeabi-v7a/libonnxruntime4j_jni.so",
+    "x86/libonnxruntime.so", "x86/libonnxruntime4j_jni.so",
+    "x86_64/libonnxruntime.so", "x86_64/libonnxruntime4j_jni.so"
+  ]
+}

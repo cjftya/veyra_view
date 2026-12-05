@@ -1,0 +1,102 @@
+ONNX Runtime Android 1.22.0 — Java source notices
+
+ai/onnxruntime/MapInfo.java
+ai/onnxruntime/NodeInfo.java
+ai/onnxruntime/SequenceInfo.java
+ai/onnxruntime/ValueInfo.java
+ai/onnxruntime/package-info.java
+
+Copyright (c) 2019, Oracle and/or its affiliates. All rights reserved.
+Licensed under the MIT License.
+
+ai/onnxruntime/OnnxJavaType.java
+ai/onnxruntime/OnnxMap.java
+ai/onnxruntime/OnnxRuntime.java
+ai/onnxruntime/OnnxSequence.java
+ai/onnxruntime/OnnxTensor.java
+ai/onnxruntime/OrtAllocator.java
+ai/onnxruntime/OrtException.java
+ai/onnxruntime/OrtLoggingLevel.java
+ai/onnxruntime/TensorInfo.java
+
+Copyright (c) 2019, 2023, Oracle and/or its affiliates. All rights reserved.
+Licensed under the MIT License.
+
+ai/onnxruntime/OnnxModelMetadata.java
+
+Copyright (c) 2019, 2022, Oracle and/or its affiliates. All rights reserved.
+Licensed under the MIT License.
+
+ai/onnxruntime/OnnxSparseTensor.java
+ai/onnxruntime/OnnxTensorLike.java
+ai/onnxruntime/OrtTrainingSession.java
+
+Copyright (c) 2022, 2023, Oracle and/or its affiliates. All rights reserved.
+Licensed under the MIT License.
+
+ai/onnxruntime/OnnxValue.java
+
+Copyright (c) 2019, 2023 Oracle and/or its affiliates. All rights reserved.
+Licensed under the MIT License.
+
+ai/onnxruntime/OrtEnvironment.java
+
+Copyright (c) 2019, 2024 Oracle and/or its affiliates. All rights reserved.
+Licensed under the MIT License.
+
+ai/onnxruntime/OrtLoraAdapter.java
+
+Copyright (c) 2024, Oracle and/or its affiliates. All rights reserved.
+Copyright (c) Microsoft Corporation. All rights reserved.
+Licensed under the MIT License.
+
+ai/onnxruntime/OrtProvider.java
+
+Copyright (c) 2020, 2023, Oracle and/or its affiliates. All rights reserved.
+Licensed under the MIT License.
+
+ai/onnxruntime/OrtProviderOptions.java
+ai/onnxruntime/providers/OrtCUDAProviderOptions.java
+ai/onnxruntime/providers/OrtTensorRTProviderOptions.java
+ai/onnxruntime/providers/StringConfigProviderOptions.java
+
+Copyright (c) 2022, 2024, Oracle and/or its affiliates. All rights reserved.
+Licensed under the MIT License.
+
+ai/onnxruntime/OrtSession.java
+
+Copyright (c) 2019, 2024, Oracle and/or its affiliates. All rights reserved.
+SPDX-FileCopyrightText: Copyright 2024 Arm Limited and/or its affiliates <open-source-office@arm.com>
+Licensed under the MIT License.
+
+ai/onnxruntime/OrtUtil.java
+
+Copyright (c) 2019, 2024, Oracle and/or its affiliates. All rights reserved.
+Copyright (c) Microsoft Corporation. All rights reserved.
+Licensed under the MIT License.
+
+ai/onnxruntime/platform/Fp16Conversions.java
+ai/onnxruntime/platform/package-info.java
+
+Copyright (c) 2023, Oracle and/or its affiliates. All rights reserved.
+Licensed under the MIT License.
+
+ai/onnxruntime/providers/CoreMLFlags.java
+
+Copyright (c) 2021, 2024, Oracle and/or its affiliates. All rights reserved.
+Licensed under the MIT License.
+
+ai/onnxruntime/providers/NNAPIFlags.java
+
+Copyright (c) 2021, 2023, Oracle and/or its affiliates. All rights reserved.
+Licensed under the MIT License.
+
+ai/onnxruntime/providers/OrtFlags.java
+
+Copyright (c) 2021, Oracle and/or its affiliates. All rights reserved.
+Licensed under the MIT License.
+
+ai/onnxruntime/providers/package-info.java
+
+Copyright (c) 2022, Oracle and/or its affiliates. All rights reserved.
+Licensed under the MIT License.

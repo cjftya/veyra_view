@@ -1,6 +1,5 @@
 package com.core.veyraview
 
-import android.content.Intent
 import android.database.ContentObserver
 import android.graphics.Color
 import android.net.Uri
@@ -9,7 +8,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -21,6 +19,7 @@ import com.core.veyraview.data.MediaAccess
 import com.core.veyraview.data.mediaAccess
 import com.core.veyraview.data.mediaPermissions
 import com.core.veyraview.ui.gallery.GalleryScreen
+import com.core.veyraview.ui.settings.AppSettingsActivity
 import com.core.veyraview.ui.theme.VeyraViewTheme
 
 class MainActivity : ComponentActivity() {
@@ -57,11 +56,7 @@ class MainActivity : ComponentActivity() {
                     refreshToken = refresh.intValue,
                     access = mediaAccess(this),
                     onRequestAccess = { requestPermissions.launch(mediaPermissions()) },
-                    onOpenSettings = {
-                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = Uri.fromParts("package", packageName, null)
-                        })
-                    },
+                    onOpenSettings = { AppSettingsActivity.open(this) },
                     onRefresh = { refresh.intValue++ },
                 )
             }
