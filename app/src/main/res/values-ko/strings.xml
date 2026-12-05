@@ -8,6 +8,9 @@
     <string name="viewer_back">앨범으로 돌아가기</string>
     <string name="viewer_play">동영상 재생</string>
     <string name="viewer_pause">동영상 일시정지</string>
+    <string name="viewer_motion_play">모션 포토 재생</string>
+    <string name="viewer_motion_stop">모션 포토 재생 중지</string>
+    <string name="viewer_motion_error">모션 포토를 재생할 수 없어요.</string>
     <string name="viewer_load_error">원본 미디어를 열 수 없어요.</string>
     <string name="viewer_mute">동영상 음소거</string>
     <string name="viewer_unmute">동영상 음소거 해제</string>

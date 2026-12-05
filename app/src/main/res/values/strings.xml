@@ -31,6 +31,9 @@
     <string name="viewer_back">Back to album</string>
     <string name="viewer_play">Play video</string>
     <string name="viewer_pause">Pause video</string>
+    <string name="viewer_motion_play">Play motion photo</string>
+    <string name="viewer_motion_stop">Stop motion photo</string>
+    <string name="viewer_motion_error">Couldn’t play the motion photo.</string>
     <string name="viewer_load_error">Couldn’t open the original media.</string>
     <string name="viewer_mute">Mute video</string>
     <string name="viewer_unmute">Unmute video</string>

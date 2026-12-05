@@ -26,6 +26,8 @@ internal data class AlbumThumbnail(
     val videoDurationMs: Long? = null,
 )
 
+internal data class MotionPhotoVideo(val offset: Long, val length: Long)
+
 private const val CameraNamespace = "http://ns.google.com/photos/1.0/camera/"
 private const val ContainerNamespace = "http://ns.google.com/photos/1.0/container/"
 private const val ItemNamespace = "http://ns.google.com/photos/1.0/container/item/"
@@ -68,7 +70,7 @@ internal fun readExtraAlbumBadge(context: Context, media: AlbumMedia): AlbumMedi
                 release()
             }
         }
-    } else if (canContainMotionPhoto(media.mimeType) && hasMotionPhotoVideo(context, uri)) {
+    } else if (readMotionPhotoVideo(context, media) != null) {
         AlbumMediaBadge.MOTION_PHOTO
     } else {
         null
@@ -91,26 +93,31 @@ private inline fun MediaExtractor.findVideoTrack(predicate: (MediaFormat) -> Boo
     return false
 }
 
-private fun hasMotionPhotoVideo(context: Context, uri: Uri): Boolean {
-    val resolver = context.contentResolver
-    val packet = resolver.openInputStream(uri)?.use {
-        ExifInterface(it).getAttributeBytes(ExifInterface.TAG_XMP)
-    } ?: return false
-    if (packet.size > 256 * 1024) return false
+internal fun readMotionPhotoVideo(context: Context, media: AlbumMedia): MotionPhotoVideo? {
+    if (media.cover.isVideo || !canContainMotionPhoto(media.mimeType)) return null
+    return readMediaMetadata {
+        val uri = media.cover.uri
+        val resolver = context.contentResolver
+        val packet = resolver.openInputStream(uri)?.use {
+            ExifInterface(it).getAttributeBytes(ExifInterface.TAG_XMP)
+        } ?: return@readMediaMetadata null
+        if (packet.size > 256 * 1024) return@readMediaMetadata null
 
-    val videoLength = readMotionVideoLength(packet) ?: return false
-    return resolver.openAssetFileDescriptor(uri, "r")?.use { asset ->
-        val length = asset.length
-        if (videoLength >= length) return@use false
+        val videoLength = readMotionVideoLength(packet) ?: return@readMediaMetadata null
+        resolver.openAssetFileDescriptor(uri, "r")?.use { asset ->
+            val length = asset.length
+            if (videoLength >= length) return@use null
 
-        val extractor = MediaExtractor()
-        try {
-            extractor.setDataSource(asset.fileDescriptor, asset.startOffset + (length - videoLength), videoLength)
-            extractor.findVideoTrack { true }
-        } finally {
-            extractor.release()
+            val offset = length - videoLength
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(asset.fileDescriptor, asset.startOffset + offset, videoLength)
+                MotionPhotoVideo(offset, videoLength).takeIf { extractor.findVideoTrack { true } }
+            } finally {
+                extractor.release()
+            }
         }
-    } ?: false
+    }
 }
 
 private fun readMotionVideoLength(packet: ByteArray): Long? {

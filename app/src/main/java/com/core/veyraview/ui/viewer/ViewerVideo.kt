@@ -66,7 +66,9 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.core.veyraview.R
+import com.core.veyraview.data.MotionPhotoVideo
 import com.core.veyraview.ui.formatVideoTime
 import kotlin.math.roundToLong
 import kotlinx.coroutines.delay
@@ -81,6 +83,7 @@ internal class ViewerVideoState {
     var rendered by mutableStateOf(false)
     var playing by mutableStateOf(false)
     var failed by mutableStateOf(false)
+    var finished by mutableStateOf(false)
     var hdr by mutableStateOf(false)
     var sdr by mutableStateOf<Boolean?>(null)
     var ready by mutableStateOf(false)
@@ -117,14 +120,15 @@ internal class ViewerVideoState {
     }
 }
 
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-internal fun rememberViewerVideo(uri: Uri, muted: Boolean): ViewerVideoState {
+internal fun rememberViewerVideo(uri: Uri, muted: Boolean, motion: MotionPhotoVideo? = null): ViewerVideoState {
     val context = LocalContext.current
     val lifecycle = LocalView.current.findViewTreeLifecycleOwner()?.lifecycle
-    val state = remember(uri, lifecycle) { ViewerVideoState() }
+    val state = remember(uri, lifecycle, motion) { ViewerVideoState() }
     val currentMuted by rememberUpdatedState(muted)
 
-    DisposableEffect(uri, lifecycle) {
+    DisposableEffect(state) {
         val opened = SystemClock.elapsedRealtime()
         val player = ExoPlayer.Builder(context).build()
         player.volume = if (currentMuted) 0f else 1f
@@ -165,6 +169,7 @@ internal fun rememberViewerVideo(uri: Uri, muted: Boolean): ViewerVideoState {
 
             override fun onEvents(player: Player, events: Player.Events) {
                 state.playing = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+                if (motion != null && player.playbackState == Player.STATE_ENDED) state.finished = true
                 state.advancing = player.isPlaying
                 state.ready = player.playbackState == Player.STATE_READY
                 state.durationMs = player.duration.coerceAtLeast(0L)
@@ -175,11 +180,21 @@ internal fun rememberViewerVideo(uri: Uri, muted: Boolean): ViewerVideoState {
             override fun onPlayerError(error: PlaybackException) { state.failed = true }
         }
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) player.pause()
+            if (event == Lifecycle.Event.ON_STOP) {
+                player.pause()
+                if (motion != null) state.finished = true
+            }
         }
         lifecycle?.addObserver(observer)
         player.addListener(listener)
-        player.setMediaItem(MediaItem.fromUri(uri), 0L)
+        val mediaItem = MediaItem.fromUri(uri)
+        if (motion == null) {
+            player.setMediaItem(mediaItem, 0L)
+        } else {
+            val source = ProgressiveMediaSource.Factory { MotionPhotoDataSource(context, motion) }
+            player.setMediaSource(source.createMediaSource(mediaItem))
+            player.playWhenReady = true
+        }
         player.prepare()
         state.player = player
         onDispose {

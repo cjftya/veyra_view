@@ -13,6 +13,7 @@ import android.util.Size as AndroidSize
 import android.view.Window
 import android.widget.ImageView
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -110,12 +111,17 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import com.core.veyraview.R
 import com.core.veyraview.data.AlbumMedia
+import com.core.veyraview.data.MotionPhotoVideo
+import com.core.veyraview.data.canContainMotionPhoto
 import com.core.veyraview.data.hasHdrEncoding
+import com.core.veyraview.data.readMotionPhotoVideo
 import com.core.veyraview.ui.gallery.GalleryBackground
 import com.core.veyraview.ui.gallery.rememberGalleryThumbnail
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val DefaultViewerTransform = ViewerTransform()
 
@@ -289,6 +295,24 @@ private fun ViewerPage(
         } else null
         val drawable = original?.getOrNull()
         val video = if (active && item.cover.isVideo) rememberViewerVideo(item.cover.uri, muted) else null
+        val motion = if (active && showOverlays && !item.cover.isVideo && canContainMotionPhoto(item.mimeType)) {
+            key(item.cover, item.mimeType) {
+                produceState<MotionPhotoVideo?>(null) {
+                    value = withContext(Dispatchers.IO) { readMotionPhotoVideo(context, item) }
+                }.value
+            }
+        } else null
+        var playMotion by remember(item.cover, active, showOverlays) { mutableStateOf(false) }
+        var motionError by remember(item.cover, active, showOverlays) { mutableStateOf(false) }
+        val motionVideo = if (playMotion && motion != null) rememberViewerVideo(item.cover.uri, muted, motion) else null
+        val motionEnded = motionVideo?.finished == true
+        val motionFailed = motionVideo?.failed == true
+        LaunchedEffect(motionEnded, motionFailed) {
+            if (motionEnded || motionFailed) {
+                playMotion = false
+                motionError = motionFailed
+            }
+        }
         val displayedBitmap = (drawable as? BitmapDrawable)?.bitmap ?: thumbnail
         val hdr = if (item.cover.isVideo) {
             video?.hdr == true
@@ -424,7 +448,7 @@ private fun ViewerPage(
             Box(
                 with(density) { Modifier.size(fitted.width.toDp(), fitted.height.toDp()) }
                     .graphicsLayer {
-                        renderEffect = adjustmentEffect
+                        renderEffect = adjustmentEffect.takeUnless { motionVideo?.rendered == true }
                         if (adjustment != null && directBitmap != null) {
                             // There is a single bitmap draw, so fading needs no intermediate layer.
                             compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -456,6 +480,22 @@ private fun ViewerPage(
                     }
                     if (video != null) ViewerVideoSurface(video) { originalOpacity }
                 }
+                if (motionVideo != null) {
+                    val motionFit = viewerFit(
+                        Size(fitted.width, fitted.height),
+                        motionVideo.aspectRatio ?: aspect,
+                    )
+                    Box(
+                        Modifier.fillMaxSize().drawBehind {
+                            if (motionVideo.rendered) drawRect(Color.Black)
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(with(density) { Modifier.size(motionFit.width.toDp(), motionFit.height.toDp()) }) {
+                            ViewerVideoSurface(motionVideo) { 1f }
+                        }
+                    }
+                }
             }
             if (showOverlays) {
                 if (!adjustmentOpen) {
@@ -464,13 +504,31 @@ private fun ViewerPage(
                             video, controlsVisible, muted, onToggleMute, onShowControls,
                             onOpenAdjustment.takeIf { adjustmentAvailable },
                         )
-                    } else if (active && !item.cover.isVideo && controlsVisible && adjustmentAvailable) {
+                    } else if (active && !item.cover.isVideo && controlsVisible && adjustmentAvailable && !playMotion) {
                         PhotoAdjustmentTrigger(onOpenAdjustment, Modifier.align(Alignment.BottomCenter))
                     }
+                    if (motion != null) {
+                        MotionPhotoButton(
+                            playing = playMotion,
+                            onClick = {
+                                motionError = false
+                                playMotion = !playMotion
+                            },
+                            modifier = Modifier.align(Alignment.BottomEnd)
+                                .windowInsetsPadding(WindowInsets.safeDrawing.only(
+                                    WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                                ))
+                                .padding(end = 16.dp, bottom = 16.dp),
+                        )
+                    }
                 }
-                if (!adjustmentOpen && (original?.isFailure == true || video?.failed == true)) {
+                if (!adjustmentOpen && motionError) {
+                    ViewerStatus(Modifier.align(Alignment.Center), R.string.viewer_motion_error)
+                } else if (!adjustmentOpen && !playMotion && (original?.isFailure == true || video?.failed == true)) {
                     ViewerStatus(Modifier.align(Alignment.Center))
-                } else if (active && original == null && thumbnail == null && !item.cover.isVideo) {
+                } else if (active && original == null && thumbnail == null && !item.cover.isVideo &&
+                    motionVideo?.rendered != true
+                ) {
                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp))
                 }
             }
@@ -544,9 +602,12 @@ private fun AnimatedViewerImage(drawable: Drawable, name: String) {
 }
 
 @Composable
-internal fun ViewerStatus(modifier: Modifier = Modifier) {
+internal fun ViewerStatus(
+    modifier: Modifier = Modifier,
+    @StringRes message: Int = R.string.viewer_load_error,
+) {
     Text(
-        stringResource(R.string.viewer_load_error),
+        stringResource(message),
         modifier = modifier.windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 20.dp)
             .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(12.dp))
