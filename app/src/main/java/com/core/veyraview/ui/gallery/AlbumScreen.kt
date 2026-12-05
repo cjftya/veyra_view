@@ -113,6 +113,9 @@ private val AlbumSidePadding = 16.dp
 private val AlbumToolbarHeight = 64.dp
 private val AlbumFastScrollHeight = 60.dp
 private const val FastScrollMinimumItems = 12
+private const val AlbumScrollOverlayHoldMillis = 1200L
+internal const val AlbumScrollOverlayFadeInMillis = 140
+internal const val AlbumScrollOverlayFadeOutMillis = 180
 
 @Composable
 internal fun AlbumScreen(
@@ -342,6 +345,21 @@ private fun AlbumMosaic(
         BackHandler(enabled = active, onBack = requestBack)
         val displayedItems = closingViewport ?: visible
         var fastScrollTouching by remember(listState) { mutableStateOf(false) }
+        val scrollOverlaysEnabled = entered && showPosition && active && closingViewport == null
+        val scrolling = listState.isScrollInProgress ||
+            (showFastScroll && positions.canScroll && fastScrollTouching)
+        var showScrollOverlays by remember(listState) { mutableStateOf(false) }
+        LaunchedEffect(listState, scrollOverlaysEnabled, scrolling) {
+            when {
+                !scrollOverlaysEnabled -> showScrollOverlays = false
+                scrolling -> showScrollOverlays = true
+                showScrollOverlays -> {
+                    delay(AlbumScrollOverlayHoldMillis)
+                    showScrollOverlays = false
+                }
+            }
+        }
+        val scrollOverlaysVisible = scrollOverlaysEnabled && showScrollOverlays
         val sharedIndex = closingViewport?.closest ?: if (entered) visible.closest else coverIndex
         val otherCardAlpha = animateFloatAsState(
             targetValue = if (closingViewport == null) 1f else 0f,
@@ -424,8 +442,7 @@ private fun AlbumMosaic(
                 }
                 AlbumScrollDate(
                     recency = media.getOrNull(displayedItems.closest)?.cover?.recency,
-                    scrolling = listState.isScrollInProgress || (showFastScroll && fastScrollTouching),
-                    enabled = entered && showPosition && active && closingViewport == null,
+                    visible = scrollOverlaysVisible,
                     modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
@@ -440,8 +457,8 @@ private fun AlbumMosaic(
                                 listState = listState,
                                 positions = positions,
                                 media = media,
-                                enabled = active && closingViewport == null,
-                                isTouching = fastScrollTouching,
+                                visible = scrollOverlaysVisible,
+                                enabled = scrollOverlaysEnabled,
                                 onTouchChange = { fastScrollTouching = it },
                                 modifier = Modifier.graphicsLayer { alpha = otherCardAlpha.value },
                             )
@@ -454,31 +471,19 @@ private fun AlbumMosaic(
 }
 
 @Composable
-private fun AlbumScrollDate(recency: MediaRecency?, scrolling: Boolean, enabled: Boolean, modifier: Modifier) {
+private fun AlbumScrollDate(recency: MediaRecency?, visible: Boolean, modifier: Modifier) {
     val locale = LocalConfiguration.current.locales[0]
     val formatter = remember(locale) { AlbumDateFormatter(locale) }
     val takenAt = recency?.takenAtMillis ?: 0L
     val albumDate = recency?.albumDateMillis ?: 0L
     val date = remember(albumDate, formatter) { formatter.date(albumDate) }
     val time = remember(takenAt, formatter) { formatter.time(takenAt) }
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(scrolling, enabled) {
-        when {
-            !enabled -> visible = false
-            scrolling -> visible = true
-            else -> {
-                delay(900L)
-                visible = false
-            }
-        }
-    }
-
     if (date == null) return
     AnimatedVisibility(
-        visible = enabled && visible,
+        visible = visible,
         modifier = modifier,
-        enter = fadeIn(tween(150)),
-        exit = fadeOut(tween(220)),
+        enter = fadeIn(tween(AlbumScrollOverlayFadeInMillis)),
+        exit = fadeOut(tween(AlbumScrollOverlayFadeOutMillis)),
     ) {
         Text(
             text = buildAnnotatedString {
@@ -501,26 +506,14 @@ private fun AlbumFastScrollFooter(
     listState: LazyListState,
     positions: AlbumScrollPositions,
     media: List<AlbumMedia>,
+    visible: Boolean,
     enabled: Boolean,
-    isTouching: Boolean,
     onTouchChange: (Boolean) -> Unit,
     modifier: Modifier,
 ) {
     val scope = rememberCoroutineScope()
     var scrubValue by remember { mutableStateOf<Float?>(null) }
     var finishDrag by remember { mutableStateOf<Job?>(null) }
-    var showBar by remember { mutableStateOf(false) }
-    val scrolling = listState.isScrollInProgress
-    LaunchedEffect(scrolling, isTouching, enabled) {
-        when {
-            !enabled -> showBar = false
-            scrolling || isTouching -> showBar = true
-            else -> {
-                delay(1200L)
-                showBar = false
-            }
-        }
-    }
     val scrollProgress by remember(listState, positions) {
         derivedStateOf { positions.progressAt(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) }
     }
@@ -533,7 +526,7 @@ private fun AlbumFastScrollFooter(
     }
     AlbumFastScrollBar(
         value = scrubValue ?: scrollProgress,
-        visible = showBar,
+        visible = visible,
         enabled = enabled,
         previewAt = { progress -> media[positions.previewIndex(progress).coerceIn(media.indices)].cover },
         onTouchChange = { touching ->

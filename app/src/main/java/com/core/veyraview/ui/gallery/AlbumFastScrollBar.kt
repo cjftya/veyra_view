@@ -89,8 +89,8 @@ internal fun AlbumFastScrollBar(
     BoxWithConstraints(modifier.widthIn(max = 440.dp).fillMaxWidth().height(48.dp)) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(tween(140)),
-            exit = fadeOut(tween(180)),
+            enter = fadeIn(tween(AlbumScrollOverlayFadeInMillis)),
+            exit = fadeOut(tween(AlbumScrollOverlayFadeOutMillis)),
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(Modifier.fillMaxSize()) {
