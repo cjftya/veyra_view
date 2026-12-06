@@ -118,8 +118,8 @@ import com.core.veyraview.data.MotionPhotoVideo
 import com.core.veyraview.data.canContainMotionPhoto
 import com.core.veyraview.data.hasHdrEncoding
 import com.core.veyraview.data.readMotionPhotoVideo
-import com.core.veyraview.ui.gallery.GalleryBackground
-import com.core.veyraview.ui.gallery.rememberGalleryThumbnail
+import com.core.veyraview.ui.rememberMediaThumbnail
+import com.core.veyraview.ui.theme.GalleryBackground
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -346,7 +346,7 @@ private fun ViewerPage(
         val previewSize = remember(viewport) {
             AndroidSize(constraints.maxWidth.coerceIn(1, 720), constraints.maxHeight.coerceIn(1, 720))
         }
-        val thumbnail = preview ?: rememberGalleryThumbnail(item.cover, previewSize)
+        val thumbnail = preview ?: rememberMediaThumbnail(item.cover, previewSize)
         val original = if (active && !item.cover.isVideo) {
             key(item.cover) {
                 produceState<Result<Drawable>?>(null) {

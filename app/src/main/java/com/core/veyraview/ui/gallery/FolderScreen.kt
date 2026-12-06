@@ -44,7 +44,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,7 +59,6 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -75,12 +73,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.core.veyraview.R
-import com.core.veyraview.data.FolderCover
 import com.core.veyraview.data.MediaAccess
 import com.core.veyraview.data.MediaFolder
-import com.core.veyraview.data.loadFolderCover
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.core.veyraview.ui.rememberMediaThumbnail
 
 private val CardBackground = Color(0xFF242427)
 private val FolderCardShape = RoundedCornerShape(8.dp)
@@ -103,7 +98,6 @@ private val ToolbarLogoMonochrome = ColorFilter.colorMatrix(
         ),
     ),
 )
-internal val FolderCoverDispatcher = Dispatchers.IO.limitedParallelism(2)
 
 @Composable
 internal fun FolderScreen(
@@ -368,7 +362,7 @@ private fun FolderCard(
     modifier: Modifier,
     onOpen: (Bitmap?) -> Unit,
 ) {
-    val thumbnail = rememberGalleryThumbnail(folder.cover, coverSize)
+    val thumbnail = rememberMediaThumbnail(folder.cover, coverSize)
     Box(
         modifier
             .dropShadow(shape = FolderCardShape, shadow = FolderCardShadow)
@@ -407,20 +401,6 @@ private fun FolderCard(
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-    }
-}
-
-@Composable
-internal fun rememberGalleryThumbnail(cover: FolderCover, size: Size): Bitmap? {
-    val context = LocalContext.current
-    return key(cover, size) {
-        produceState<Bitmap?>(null) {
-            if (size.width > 0 && size.height > 0) {
-                value = withContext(FolderCoverDispatcher) {
-                    runCatching { loadFolderCover(context, cover, size) }.getOrNull()
-                }
-            }
-        }.value
     }
 }
 

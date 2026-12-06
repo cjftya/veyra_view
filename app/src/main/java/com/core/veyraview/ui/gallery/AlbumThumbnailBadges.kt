@@ -1,7 +1,6 @@
 package com.core.veyraview.ui.gallery
 
 import android.util.LruCache
-import android.util.Size
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -29,7 +28,6 @@ import com.core.veyraview.data.AlbumMediaBadge
 import com.core.veyraview.data.AlbumThumbnail
 import com.core.veyraview.data.FolderCover
 import com.core.veyraview.data.canContainMotionPhoto
-import com.core.veyraview.data.loadAlbumThumbnail
 import com.core.veyraview.data.readExtraAlbumBadge
 import com.core.veyraview.ui.formatVideoTime
 import kotlinx.coroutines.Dispatchers
@@ -39,19 +37,6 @@ import kotlinx.coroutines.withContext
 private val badgeDispatcher = Dispatchers.IO.limitedParallelism(1)
 private val extraBadges = LruCache<FolderCover, ExtraBadge>(256)
 private data class ExtraBadge(val value: AlbumMediaBadge?)
-
-@Composable
-internal fun rememberAlbumThumbnail(cover: FolderCover, size: Size, decodeDelayMillis: Long): AlbumThumbnail? {
-    val context = LocalContext.current
-    return key(cover, size) {
-        produceState<AlbumThumbnail?>(null, decodeDelayMillis) {
-            if (value == null && size.width > 0 && size.height > 0) {
-                delay(decodeDelayMillis)
-                value = withContext(FolderCoverDispatcher) { loadAlbumThumbnail(context, cover, size) }
-            }
-        }.value
-    }
-}
 
 @Composable
 private fun rememberExtraBadge(media: AlbumMedia, thumbnail: AlbumThumbnail?, enabled: Boolean): AlbumMediaBadge? {

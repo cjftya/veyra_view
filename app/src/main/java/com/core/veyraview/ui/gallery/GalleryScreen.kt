@@ -49,21 +49,13 @@ import com.core.veyraview.data.readMediaFolders
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-internal val GalleryBackground = Color(0xFF181818)
 
 private const val FolderTransitionMillis = 360
 private val FolderTransitionEasing = CubicBezierEasing(0.55f, 0f, 0.18f, 1f)
 
-internal class AlbumEntryLoad(val folder: MediaFolder, val access: MediaAccess, val token: Int) {
-    val window = AlbumWindow()
-    var job: Job? = null
-}
+private data class OpenAlbum(val folder: MediaFolder, val session: AlbumSession)
 
 private val OpenFolderSaver = listSaver<MediaFolder?, Any>(
     save = { folder ->
@@ -93,7 +85,6 @@ private val OpenFolderSaver = listSaver<MediaFolder?, Any>(
 @Composable
 internal fun GalleryScreen(
     refreshToken: Int,
-    albumRefreshToken: Int,
     access: MediaAccess,
     onRequestAccess: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -104,28 +95,32 @@ internal fun GalleryScreen(
     var folderColumnCount by rememberSaveable { mutableIntStateOf(0) }
     val layoutSeed = rememberSaveable { Random.nextInt() }
     var openedFolder by rememberSaveable(stateSaver = OpenFolderSaver) { mutableStateOf<MediaFolder?>(null) }
-    var entryLoad by remember { mutableStateOf<AlbumEntryLoad?>(null) }
+    var openingFolder by remember { mutableStateOf<MediaFolder?>(null) }
+    val sessionFolder = openedFolder ?: openingFolder
+    val session = remember(sessionFolder?.id) { sessionFolder?.let { AlbumSession() } }
+    val loadKey = AlbumLoadKey(access, refreshToken)
     val accessRefresh = refreshToken.takeUnless { access.full }
     var coverPreview by remember(access, accessRefresh) { mutableStateOf<Bitmap?>(null) }
-    val loadingEntry = entryLoad != null && openedFolder == null
-    val latestAccess by rememberUpdatedState(access)
-    val latestAlbumToken by rememberUpdatedState(albumRefreshToken)
-    BackHandler(enabled = loadingEntry) {
-        entryLoad = null
+    val latestLoadKey by rememberUpdatedState(loadKey)
+    BackHandler(enabled = openingFolder != null) {
+        openingFolder = null
         coverPreview = null
     }
-    LaunchedEffect(entryLoad) {
-        val entry = entryLoad ?: return@LaunchedEffect
-        coroutineScope {
-            entry.job = launch { entry.window.run(context, entry.access, entry.folder.id, entry.token, anchor = null) }
-            // Compose the actual destination card before starting the shared transition.
-            snapshotFlow { entry.window.state.let { it.ready || it.error } }.first { it }
-            if (entryLoad !== entry) return@coroutineScope
-            if (entry.access == latestAccess && entry.token == latestAlbumToken) {
-                openedFolder = entry.folder
-            } else {
-                entryLoad = if (latestAccess.canRead) AlbumEntryLoad(entry.folder, latestAccess, latestAlbumToken) else null
-            }
+    LaunchedEffect(session, context) {
+        if (session != null && sessionFolder != null) session.run(context, sessionFolder.id)
+    }
+    LaunchedEffect(openingFolder, session, loadKey) {
+        val folder = openingFolder ?: return@LaunchedEffect
+        if (session == null || !access.canRead) {
+            openingFolder = null
+            return@LaunchedEffect
+        }
+        session.request(loadKey)
+        // Compose the actual destination card before starting the shared transition.
+        snapshotFlow { session.windowFor(loadKey)?.state }.first { it?.let { it.ready || it.error } == true }
+        if (openingFolder === folder && loadKey == latestLoadKey) {
+            openedFolder = folder
+            openingFolder = null
         }
     }
     val result = key(access, accessRefresh) {
@@ -148,13 +143,14 @@ internal fun GalleryScreen(
 
     SharedTransitionLayout(Modifier.fillMaxSize()) {
         AnimatedContent(
-            targetState = openedFolder,
+            targetState = openedFolder?.let { OpenAlbum(it, checkNotNull(session)) },
+            contentKey = { it?.folder?.id },
             transitionSpec = {
                 fadeIn(tween(FolderTransitionMillis, easing = FastOutSlowInEasing)) togetherWith
                     ExitTransition.KeepUntilTransitionsFinished
             },
             label = "Folder and album",
-        ) { folder ->
+        ) { album ->
             val visibility = this
             val sharedCard: @Composable (String, Modifier) -> Modifier = { id, modifier ->
                 modifier.sharedBounds(
@@ -163,7 +159,7 @@ internal fun GalleryScreen(
                     boundsTransform = BoundsTransform { _, _ -> tween(FolderTransitionMillis, easing = FolderTransitionEasing) },
                 )
             }
-            if (folder == null) {
+            if (album == null) {
                 Box(Modifier.fillMaxSize()) {
                     FolderScreen(
                         result = result,
@@ -177,14 +173,14 @@ internal fun GalleryScreen(
                         onRefresh = onRefresh,
                         sharedCard = sharedCard,
                         onOpenFolder = { selected, bitmap ->
-                            if (openedFolder == null && entryLoad == null) {
+                            if (openedFolder == null && openingFolder == null) {
                                 coverPreview = bitmap
-                                entryLoad = AlbumEntryLoad(selected, access, albumRefreshToken)
+                                openingFolder = selected
                             }
                         },
                     )
                     AnimatedVisibility(
-                        visible = loadingEntry,
+                        visible = openingFolder != null,
                         modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
                         enter = fadeIn(tween(100, delayMillis = 150)),
                     ) {
@@ -193,18 +189,14 @@ internal fun GalleryScreen(
                 }
             } else {
                 AlbumScreen(
-                    folder = folder,
-                    access = access,
-                    refreshToken = albumRefreshToken,
+                    folder = album.folder,
+                    loadKey = loadKey,
+                    session = album.session,
                     coverPreview = coverPreview,
                     entered = transition.currentState == EnterExitState.Visible,
-                    active = openedFolder?.id == folder.id,
+                    active = openedFolder?.id == album.folder.id,
                     sharedCard = sharedCard,
-                    onBack = {
-                        openedFolder = null
-                        entryLoad = null
-                    },
-                    entryLoad = entryLoad?.takeIf { it.folder.id == folder.id && it.access == access },
+                    onBack = { openedFolder = null },
                 )
             }
         }

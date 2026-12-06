@@ -17,7 +17,6 @@ import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import java.io.IOException
 import java.text.Collator
-import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -52,32 +51,6 @@ internal fun mediaAccess(context: Context): MediaAccess {
         selected = Build.VERSION.SDK_INT >= 34 && granted(permission.READ_MEDIA_VISUAL_USER_SELECTED),
     )
 }
-
-internal data class MediaFolder(
-    val id: String,
-    val name: String,
-    val count: Int,
-    val cover: FolderCover,
-)
-
-internal data class MediaRecency(
-    val modifiedAt: Long,
-    val addedAt: Long,
-    val id: Long,
-    val takenAtMillis: Long = 0L,
-) {
-    val albumDateMillis: Long
-        get() = takenAtMillis.takeIf { it > 0L } ?: TimeUnit.SECONDS.toMillis(modifiedAt.coerceAtLeast(0L))
-}
-
-internal data class FolderCover(val uri: Uri, val isVideo: Boolean, val recency: MediaRecency)
-
-internal data class AlbumMedia(
-    val cover: FolderCover,
-    val name: String,
-    val aspectRatio: Float = 1f,
-    val mimeType: String? = null,
-)
 
 private const val MaxCoverEdge = 2048
 private const val VideoThumbnailTimeUs = 0L

@@ -34,7 +34,6 @@ private const val MaxAlbumPages = 3
 internal data class AlbumAnchor(val rank: Int, val uri: String?)
 
 internal data class AlbumWindowState(
-    val token: Int? = null,
     val count: Int? = null,
     val index: AlbumRankIndex? = null,
     val pages: Map<Int, AlbumPage> = emptyMap(),
@@ -51,10 +50,6 @@ internal class AlbumWindow {
     private val demands = MutableStateFlow<Demand?>(null)
 
     fun item(rank: Int): AlbumMedia? = state.pages[rank / AlbumPageSize * AlbumPageSize]?.get(rank)
-
-    fun pause() {
-        demands.value = null
-    }
 
     fun request(rank: Int, direction: Int, first: Int = rank, last: Int = rank, viewer: Boolean = false) {
         val count = state.count ?: return
@@ -76,9 +71,7 @@ internal class AlbumWindow {
         demands.value = Demand(start, next)
     }
 
-    suspend fun run(context: Context, access: MediaAccess, folderId: String, token: Int, anchor: AlbumAnchor?) {
-        pause()
-        state = AlbumWindowState(token = token)
+    suspend fun run(context: Context, access: MediaAccess, folderId: String, anchor: AlbumAnchor?) {
         if (!access.canRead) {
             state = state.copy(count = 0, ready = true)
             return
@@ -93,7 +86,7 @@ internal class AlbumWindow {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: AlbumChanged) {
-                state = AlbumWindowState(token = token)
+                state = AlbumWindowState()
                 if (error.generationChanged) inconsistentReads = 0 else inconsistentReads++
                 if (inconsistentReads >= 3) {
                     state = state.copy(error = true)
@@ -101,7 +94,7 @@ internal class AlbumWindow {
                 }
             } catch (error: Exception) {
                 Log.w("VeyraAlbum", "Unable to read album", error)
-                state = AlbumWindowState(token = token, error = true)
+                state = AlbumWindowState(error = true)
                 return
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) { repository.close() }

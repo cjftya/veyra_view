@@ -18,26 +18,6 @@ import androidx.compose.ui.platform.LocalView
 import com.core.veyraview.BuildConfig
 import kotlinx.coroutines.delay
 
-private const val MetricsTag = "ViewerEnhancement"
-
-internal fun viewerEnhancementMetric(name: String, value: Long) {
-    if (BuildConfig.DEBUG) Log.d(MetricsTag, "$name=$value")
-}
-
-internal fun viewerEnhancementFailure(error: Throwable) {
-    if (BuildConfig.DEBUG) Log.w(MetricsTag, "Enhancement failed", error)
-}
-
-internal inline fun <T> measureEnhancement(name: String, block: () -> T): T {
-    if (!BuildConfig.DEBUG) return block()
-    val start = SystemClock.elapsedRealtimeNanos()
-    return try {
-        block()
-    } finally {
-        viewerEnhancementMetric("${name}_us", (SystemClock.elapsedRealtimeNanos() - start) / 1000)
-    }
-}
-
 @Composable
 internal fun ViewerEnhancementMetrics(video: ViewerVideoState?, mode: String) {
     if (!BuildConfig.DEBUG) return
@@ -66,7 +46,7 @@ internal fun ViewerEnhancementMetrics(video: ViewerVideoState?, mode: String) {
             if (count == 120) {
                 val runtime = Runtime.getRuntime()
                 Log.d(
-                    MetricsTag,
+                    ViewerEnhancementTag,
                     "mode=$mode ui_avg_us=${totalTime / count / 1000} ui_max_us=${maxTotal / 1000} " +
                         "gpu_samples=$gpuFrames gpu_avg_us=${gpuTime / gpuFrames.coerceAtLeast(1) / 1000} " +
                         "gpu_max_us=${maxGpu / 1000} java_bytes=${runtime.totalMemory() - runtime.freeMemory()} " +
@@ -95,7 +75,7 @@ internal fun ViewerEnhancementMetrics(video: ViewerVideoState?, mode: String) {
             if (previous != null && after != null && after.first >= previous.first && after.second >= previous.second) {
                 val displayed = after.first - previous.first
                 Log.d(
-                    MetricsTag,
+                    ViewerEnhancementTag,
                     "mode=$mode video_fps=${displayed * 1000f / (now - started)} " +
                         "rendered=$displayed dropped=${after.second - previous.second} interval_ms=${now - started}",
                 )

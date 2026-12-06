@@ -25,15 +25,11 @@ import com.core.veyraview.ui.theme.VeyraViewTheme
 
 class MainActivity : ComponentActivity() {
     private val refresh = mutableIntStateOf(0)
-    private val albumRefresh = mutableIntStateOf(0)
     private val access = mutableStateOf(MediaAccess(photos = false, videos = false, selected = false))
     private var resumed = false
     private var pendingMediaRefresh = false
     private val mediaHandler = Handler(Looper.getMainLooper())
-    private val refreshFolders = Runnable {
-        pendingMediaRefresh = false
-        refresh.intValue++
-    }
+    private val refreshMedia = Runnable { refreshNow() }
     private var observedAccess: MediaAccess? = null
     private var observedVolumes: Set<String>? = null
     private val mediaObserver = object : ContentObserver(mediaHandler) {
@@ -41,9 +37,8 @@ class MainActivity : ComponentActivity() {
             // Watch during a pause, but defer list updates until the activity is visible again.
             pendingMediaRefresh = true
             if (!resumed) return
-            albumRefresh.intValue++
-            mediaHandler.removeCallbacks(refreshFolders)
-            mediaHandler.postDelayed(refreshFolders, 250L)
+            mediaHandler.removeCallbacks(refreshMedia)
+            mediaHandler.postDelayed(refreshMedia, 250L)
         }
     }
     private val requestPermissions = registerForActivityResult(
@@ -72,7 +67,6 @@ class MainActivity : ComponentActivity() {
             VeyraViewTheme(darkTheme = true, dynamicColor = false) {
                 GalleryScreen(
                     refreshToken = refresh.intValue,
-                    albumRefreshToken = albumRefresh.intValue,
                     access = access.value,
                     onRequestAccess = { requestPermissions.launch(mediaPermissions()) },
                     onOpenSettings = { openSettings.launch(Intent(this, AppSettingsActivity::class.java)) },
@@ -90,7 +84,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         resumed = false
-        mediaHandler.removeCallbacks(refreshFolders)
+        mediaHandler.removeCallbacks(refreshMedia)
         super.onPause()
     }
 
@@ -100,10 +94,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshNow() {
-        mediaHandler.removeCallbacks(refreshFolders)
+        mediaHandler.removeCallbacks(refreshMedia)
         pendingMediaRefresh = false
         refresh.intValue++
-        albumRefresh.intValue++
     }
 
     private fun updateMediaAccess(): Boolean {

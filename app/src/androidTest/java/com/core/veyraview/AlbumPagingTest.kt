@@ -10,6 +10,9 @@ import android.provider.MediaStore
 import android.provider.MediaStore.MediaColumns
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -31,14 +34,17 @@ import com.core.veyraview.data.AlbumChanged
 import com.core.veyraview.data.AlbumPageSize
 import com.core.veyraview.data.AlbumRepository
 import com.core.veyraview.data.FolderCover
+import com.core.veyraview.data.MediaAccess
 import com.core.veyraview.data.MediaFolder
 import com.core.veyraview.data.MediaRecency
 import com.core.veyraview.data.albumRecencyNewestFirst
 import com.core.veyraview.data.mediaAccess
 import com.core.veyraview.ui.gallery.AlbumAnchor
+import com.core.veyraview.ui.gallery.AlbumLoadKey
 import com.core.veyraview.ui.gallery.AlbumScreen
-import com.core.veyraview.ui.gallery.AlbumWindow
+import com.core.veyraview.ui.gallery.AlbumSession
 import java.util.UUID
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -48,6 +54,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -123,10 +131,22 @@ class AlbumPagingTest {
             assertEquals(414, changed.size)
             assertNotEquals(255, anchorRank)
             withContext(Dispatchers.Main) {
-                val window = AlbumWindow()
-                val session = launch { window.run(context, access, folderId, 1, AlbumAnchor(255, anchor.toString())) }
+                val session = AlbumSession()
+                val entry = AlbumLoadKey(access, refreshToken = 0)
+                val reload = entry.copy(refreshToken = 1)
+                val job = launch { session.run(context, folderId) }
                 try {
-                    await { window.state.ready }
+                    session.request(entry)
+                    await { session.windowFor(entry)?.state?.ready == true }
+                    val entryWindow = checkNotNull(session.windowFor(entry))
+                    assertEquals(changed.first().uri, entryWindow.item(0)?.cover?.uri)
+                    session.request(entry, AlbumAnchor(255, anchor.toString()))
+                    delay(50)
+                    assertSame(entryWindow, session.windowFor(entry))
+
+                    session.request(reload, AlbumAnchor(255, anchor.toString()))
+                    await { session.windowFor(reload)?.state?.ready == true }
+                    val window = checkNotNull(session.windowFor(reload))
                     assertEquals(anchorRank, window.state.restoredRank)
                     assertEquals(anchor, window.item(anchorRank)?.cover?.uri)
                     window.request(402, 1)
@@ -138,8 +158,14 @@ class AlbumPagingTest {
                     await { window.item(1)?.cover?.uri == changed[1].uri }
                     assertTrue(window.state.pages.size <= 3)
                     assertEquals(414, window.state.count)
+
+                    val revoked = reload.copy(access = MediaAccess(photos = false, videos = false, selected = false))
+                    assertNull(session.windowFor(revoked))
+                    session.request(revoked)
+                    await { session.windowFor(revoked)?.state?.ready == true }
+                    assertEquals(0, session.windowFor(revoked)?.state?.count)
                 } finally {
-                    session.cancelAndJoin()
+                    job.cancelAndJoin()
                 }
             }
         } finally {
@@ -160,8 +186,20 @@ class AlbumPagingTest {
             val top = fullReference(path).first()
             val folder = MediaFolder("$volume/${path.trimEnd('/')}", name, count, FolderCover(top.uri, false, top.recency))
             val access = mediaAccess(context)
+            val refresh = mutableIntStateOf(0)
             compose.setContent {
-                AlbumScreen(folder, access, 0, null, true, true, { _, modifier: Modifier -> modifier }, {})
+                val session = remember { AlbumSession() }
+                LaunchedEffect(session) { session.run(context, folder.id) }
+                AlbumScreen(
+                    folder = folder,
+                    loadKey = AlbumLoadKey(access, refresh.intValue),
+                    session = session,
+                    coverPreview = null,
+                    entered = true,
+                    active = true,
+                    sharedCard = { _, modifier: Modifier -> modifier },
+                    onBack = {},
+                )
             }
             val position = hasText("/ $count", substring = true)
             try {
@@ -190,6 +228,13 @@ class AlbumPagingTest {
                 val text = compose.onNode(position).fetchSemanticsNode().config[SemanticsProperties.Text].first().text
                 val firstRank = text.takeWhile { it.isDigit() }.toIntOrNull()
                 firstRank != null && firstRank in 320..400
+            }
+            val destination = album.fetchSemanticsNode().config[scrollAxis].value()
+            compose.runOnIdle { refresh.intValue++ }
+            compose.waitUntil(35_000) {
+                val restored = compose.onAllNodes(SemanticsMatcher.keyIsDefined(scrollAxis))
+                    .fetchSemanticsNodes().singleOrNull()?.config?.get(scrollAxis)?.value()
+                restored != null && abs(restored - destination) < 0.01f
             }
         } finally {
             resolver.delete(images, "${MediaColumns.RELATIVE_PATH} = ?", arrayOf(path))
