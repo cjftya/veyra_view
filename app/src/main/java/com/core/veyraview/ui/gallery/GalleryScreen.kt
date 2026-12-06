@@ -2,7 +2,9 @@ package com.core.veyraview.ui.gallery
 
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExitTransition
@@ -13,21 +15,32 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.core.veyraview.data.FolderCover
 import com.core.veyraview.data.MediaAccess
 import com.core.veyraview.data.MediaFolder
@@ -36,12 +49,21 @@ import com.core.veyraview.data.readMediaFolders
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal val GalleryBackground = Color(0xFF181818)
 
 private const val FolderTransitionMillis = 360
 private val FolderTransitionEasing = CubicBezierEasing(0.55f, 0f, 0.18f, 1f)
+
+internal class AlbumEntryLoad(val folder: MediaFolder, val access: MediaAccess, val token: Int) {
+    val window = AlbumWindow()
+    var job: Job? = null
+}
 
 private val OpenFolderSaver = listSaver<MediaFolder?, Any>(
     save = { folder ->
@@ -82,8 +104,30 @@ internal fun GalleryScreen(
     var folderColumnCount by rememberSaveable { mutableIntStateOf(0) }
     val layoutSeed = rememberSaveable { Random.nextInt() }
     var openedFolder by rememberSaveable(stateSaver = OpenFolderSaver) { mutableStateOf<MediaFolder?>(null) }
+    var entryLoad by remember { mutableStateOf<AlbumEntryLoad?>(null) }
     val accessRefresh = refreshToken.takeUnless { access.full }
     var coverPreview by remember(access, accessRefresh) { mutableStateOf<Bitmap?>(null) }
+    val loadingEntry = entryLoad != null && openedFolder == null
+    val latestAccess by rememberUpdatedState(access)
+    val latestAlbumToken by rememberUpdatedState(albumRefreshToken)
+    BackHandler(enabled = loadingEntry) {
+        entryLoad = null
+        coverPreview = null
+    }
+    LaunchedEffect(entryLoad) {
+        val entry = entryLoad ?: return@LaunchedEffect
+        coroutineScope {
+            entry.job = launch { entry.window.run(context, entry.access, entry.folder.id, entry.token, anchor = null) }
+            // Compose the actual destination card before starting the shared transition.
+            snapshotFlow { entry.window.state.let { it.ready || it.error } }.first { it }
+            if (entryLoad !== entry) return@coroutineScope
+            if (entry.access == latestAccess && entry.token == latestAlbumToken) {
+                openedFolder = entry.folder
+            } else {
+                entryLoad = if (latestAccess.canRead) AlbumEntryLoad(entry.folder, latestAccess, latestAlbumToken) else null
+            }
+        }
+    }
     val result = key(access, accessRefresh) {
         var readToken by remember { mutableStateOf<Int?>(null) }
         produceState<Result<List<MediaFolder>>?>(null, refreshToken, openedFolder == null) {
@@ -120,24 +164,33 @@ internal fun GalleryScreen(
                 )
             }
             if (folder == null) {
-                FolderScreen(
-                    result = result,
-                    gridState = gridState,
-                    previousColumnCount = folderColumnCount,
-                    onColumnCountChanged = { folderColumnCount = it },
-                    layoutSeed = layoutSeed,
-                    access = access,
-                    onRequestAccess = onRequestAccess,
-                    onOpenSettings = onOpenSettings,
-                    onRefresh = onRefresh,
-                    sharedCard = sharedCard,
-                    onOpenFolder = { selected, bitmap ->
-                        if (openedFolder == null) {
-                            coverPreview = bitmap
-                            openedFolder = selected
-                        }
-                    },
-                )
+                Box(Modifier.fillMaxSize()) {
+                    FolderScreen(
+                        result = result,
+                        gridState = gridState,
+                        previousColumnCount = folderColumnCount,
+                        onColumnCountChanged = { folderColumnCount = it },
+                        layoutSeed = layoutSeed,
+                        access = access,
+                        onRequestAccess = onRequestAccess,
+                        onOpenSettings = onOpenSettings,
+                        onRefresh = onRefresh,
+                        sharedCard = sharedCard,
+                        onOpenFolder = { selected, bitmap ->
+                            if (openedFolder == null && entryLoad == null) {
+                                coverPreview = bitmap
+                                entryLoad = AlbumEntryLoad(selected, access, albumRefreshToken)
+                            }
+                        },
+                    )
+                    AnimatedVisibility(
+                        visible = loadingEntry,
+                        modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
+                        enter = fadeIn(tween(100, delayMillis = 150)),
+                    ) {
+                        CircularProgressIndicator(color = Color.White)
+                    }
+                }
             } else {
                 AlbumScreen(
                     folder = folder,
@@ -147,7 +200,11 @@ internal fun GalleryScreen(
                     entered = transition.currentState == EnterExitState.Visible,
                     active = openedFolder?.id == folder.id,
                     sharedCard = sharedCard,
-                    onBack = { openedFolder = null },
+                    onBack = {
+                        openedFolder = null
+                        entryLoad = null
+                    },
+                    entryLoad = entryLoad?.takeIf { it.folder.id == folder.id && it.access == access },
                 )
             }
         }
