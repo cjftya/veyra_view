@@ -1,54 +1,105 @@
-# Veyra View
+# Veyra View (v1.0)
 
-**폴더에서 빠르게 찾고, 원본은 그대로 감상하는 Android 갤러리.**
+<p align="left">
+  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp" width="96" height="96" alt="Veyra View 앱 아이콘" />
+</p>
 
-Veyra View는 사진과 영상을 폴더 단위로 탐색하고, 밝기·대비·감마를 화면에서만 조절하는 가벼운 뷰어를 지향합니다. 보정은 감상 중에만 적용하며 원본 파일을 수정하거나 보정본을 생성하지 않습니다.
+폴더별로 사진과 영상을 탐색하고, 원본 파일을 그대로 둔 채 화면에서 색감과 선명도를 조절하는 Android 갤러리예요.
 
-> 제품 앱의 상세 뷰어에서 사진을 최대 10배 확대하고 동영상을 재생할 수 있습니다. 화면 보정과 Smart Lens는 상세 뷰어의 조절 패널에서 이용할 수 있습니다.
+공개 릴리즈는 모델 재배포 검토가 끝날 때까지 보류 중이에요. 직접 설치해 보려면 [디버그 APK 빌드 및 설치](#빌드-및-실행)를 참고하세요.
 
-## 화면 흐름
+## 주요 기능
 
-| 화면 | 경험 |
-| --- | --- |
-| **폴더 목록** | 폴더는 이름순으로 표시하고, 생성 시각이 가장 최근인 사진·영상을 대표 썸네일로 사용합니다. 앱을 새로 실행할 때 2열 그리드에 1×1, 2×1, 1×2 카드 조합을 무작위로 배치합니다. 가로 화면에서도 폭을 제한합니다. 스크롤하면 툴바가 위로 접히고 카드가 시스템 바 뒤까지 이어집니다. |
-| **앨범 탐색** | 폴더를 누르면 대표 썸네일이 앨범 안의 카드 자리로 이어집니다. 사진과 영상은 생성일 최신순으로 정렬하고, 생성 시각이 없으면 기기에 추가된 시각을 사용합니다. 가로 목록에 1×1, 2×1, 1×2 카드를 배치합니다. 기본은 2행이며 툴바 아래 영역의 빈 공간이 40% 이상이고 카드 한 줄이 더 들어가면 3행으로 확장합니다. 긴 앨범을 스크롤하면 하단에 빠른 이동 바가 나타나며, 바를 누르면 터치 위치 위에 원형 썸네일이 표시됩니다. |
-| **상세 뷰어** | 썸네일을 탭하면 같은 사진 또는 영상의 고화질 화면으로 이어집니다. 기본 감상 상태에서는 시스템 바와 조작 UI를 숨기고, 미디어는 원본 비율로 보여줍니다. |
+- **폴더 탐색** — 사진과 영상을 폴더별로 모아 보여줘요. 폴더는 이름순으로, 앨범 안의 미디어는 촬영 시각이 최신인 순으로 정렬해요. 촬영 시각은 파일 메타데이터에서 보완하고, 확인할 수 없으면 파일 수정 시각을 사용해요.
+- **빠른 스크롤** — 긴 앨범은 하단 스크롤 바를 드래그해 원하는 구간으로 바로 이동할 수 있어요. 스크롤 중에는 날짜와 현재 위치가 표시돼요. 폴더 목록은 기기의 미디어 변경을 감지해 자동으로 갱신해요.
+- **사진·영상 뷰어** — 사진은 최대 10배까지 확대할 수 있고, 영상은 재생 위치와 음소거를 조절할 수 있어요. 지원되는 모션포토는 뷰어에서 재생할 수 있어요. 뷰어를 닫으면 마지막으로 본 항목 쪽으로 돌아가요.
+- **화면 보정** — 자동 보정 알고리즘과 강도를 선택하거나 밝기·대비·감마·암부·명부를 직접 조절할 수 있어요. **원본**으로 보정 전후를 비교할 수 있어요.
+- **Smart Lens** — Fast(선명도 향상)와 Ultra(정밀 복원)로 선택한 영역의 화질을 개선해요. 모델 추론은 기기에서 실행하고, 결과는 감상 화면에 적용해요.
 
-## 구현 범위
+## 사용 방법
 
-- **사진·영상:** 둘을 같은 폴더에서 탐색하고, 상세 화면에서 사진을 확대·이동하거나 영상을 재생합니다.
-- **화면 보정:** 사진과 영상에 자동 보정 토글과 밝기·대비·감마 조절을 제공합니다. 현재 조절값은 앱을 다시 실행하면 초기화되며, 저장한 프리셋은 필요할 때 다시 불러올 수 있도록 합니다.
-- **로딩:** 썸네일을 먼저 표시하고, 상세 화면을 열 때 고화질 미디어를 불러옵니다. 빠르게 넘길 때는 지나간 항목의 고화질 로딩보다 현재 항목을 우선합니다.
-- **탐색 범위:** 폴더는 이름순, 앨범은 생성일 최신순으로 열립니다. 이름과 미디어 유형을 기준으로 앨범 순서를 바꾸는 기능을 계획하고 있습니다.
+1. 앱을 처음 열면 사진·영상 접근 권한을 선택해요. Android 14 이상에서 일부 항목만 허용하면 선택한 미디어를 탐색할 수 있어요.
+2. 폴더를 열고 가로로 사진과 영상을 탐색해요. 긴 앨범에서는 하단의 빠른 스크롤 바로 이동해요.
+3. 썸네일을 눌러 뷰어를 열어요. 좌우로 넘기면 앞뒤 항목을 볼 수 있어요. 뷰어의 뒤로가기 버튼이나 시스템 뒤로가기를 사용하고, 확대하지 않은 상태에서는 아래로 드래그해서도 닫을 수 있어요.
+4. 색감이나 선명도를 조절하려면 뷰어의 **보정 옵션**을 열어요. 앱 버전과 미디어 접근 권한은 폴더 화면의 **더보기 → 설정 → 앱 정보**에서 확인할 수 있어요.
 
-## Smart Lens
+## 보정과 Smart Lens 지원 범위
 
-Android 13 이상에서 지원합니다. 뷰어의 조절 패널에서 **AI 화질 개선**을 열고 모델을 선택합니다. 초기 설정은 **끄기**입니다. **스마트 렌즈**에서는 테두리의 손잡이와 크기 슬라이더로 범위를 정한 뒤 **적용**을 누릅니다. **전체 화면**은 현재 화면에 보이는 영역을 처리하고, 확대·이동이 멈추면 새 영역을 처리합니다. **원본**을 눌러 즉시 비교할 수 있습니다.
+화면 보정과 Smart Lens는 Android 13 이상에서 하드웨어 가속이 켜진 뷰어에서 사용할 수 있어요. 보정 방식에 따라 사진 전용이거나 SDR sRGB 미디어에서만 지원될 수 있어요.
 
-Android가 디코딩할 수 있는 정지 사진을 대상으로 합니다. HDR·광색역·투명 이미지에는 AI가 계산한 명암 디테일을 원래 화면에 적용합니다. GIF·애니메이션과 동영상·모션포토의 영상 부분은 사용자가 일시정지한 뒤 적용할 수 있습니다. 작업 도중 재생을 요청하면 작업이 종료된 뒤 재생을 시작합니다. 모델은 APK에 포함되며 추론은 기기에서 실행합니다. 모델 출처, 빌드 용량과 검증 범위는 [Smart Lens 검증 보고서](SMART_LENS_VALIDATION.md)에 기록했습니다.
+Smart Lens를 사용하려면 **보정 옵션 → AI 화질 개선**에서 Fast 또는 Ultra를 선택해요. **스마트 렌즈** 모드에서 원 안쪽을 드래그해 이동하고, 테두리 손잡이를 드래그해 크기를 조절한 뒤 **적용**을 눌러요. 같은 항목에서 영역을 움직이는 동안 이전 결과를 계속 볼 수 있고, 다시 적용하면 새 결과로 바뀌어요. **전체 화면** 모드에서는 현재 뷰어에 보이는 이미지 영역을 처리해요.
+
+정지 사진은 열린 상태에서 적용할 수 있어요. 영상, 모션포토의 영상 부분, 애니메이션 이미지는 일시정지한 프레임에서 사용할 수 있어요. HDR·광색역·투명 이미지 등에서는 원본 표시 위에 디테일 개선을 적용해요. 모델 출처와 지원 범위는 [Smart Lens 검증 보고서](SMART_LENS_VALIDATION.md)에 기록했어요.
 
 ## 개발 환경
 
-- Kotlin · Jetpack Compose · Gradle Wrapper
-- 현재 프로젝트 설정: `minSdk 24`, `compileSdk 37`, `targetSdk 37`
+| 항목 | 저장소 설정 |
+| --- | --- |
+| 언어·UI | Kotlin, Jetpack Compose, Material 3 |
+| 최소 Android 버전 | Android 7.0 / API 24 |
+| Compile SDK / Target SDK | API 37 / API 37 |
+| Gradle / Android Gradle Plugin | 9.6.0 / 9.4.1 |
+| Gradle 데몬 JDK | 25 |
+| Java 소스·타깃 호환성 | 11 |
+| 미디어 재생·모델 추론 | AndroidX Media3 ExoPlayer, ONNX Runtime Android |
 
-Android Studio에서 프로젝트를 열고 Gradle을 동기화한 뒤 `app` 구성을 실행합니다. 디버그 APK를 빌드하려면 Android SDK 37이 설치된 환경에서 다음 명령을 사용합니다.
+## 빌드 및 실행
+
+### Android Studio
+
+1. 저장소를 복제해요.
+
+   ```sh
+   git clone https://github.com/cjftya/veyra_view.git
+   cd veyra_view
+   ```
+
+2. Android SDK 37과 JDK 25를 준비하고, 프로젝트의 Android Gradle Plugin 버전을 지원하는 Android Studio에서 프로젝트를 열어요.
+3. Gradle Sync를 실행한 뒤 API 24 이상 기기나 에뮬레이터에서 `app`을 실행해요.
+
+### 명령줄과 APK 설치
+
+Android SDK 경로는 `ANDROID_HOME` 또는 `local.properties`의 `sdk.dir`로 설정해요.
+
+**Linux / macOS**
 
 ```sh
-./gradlew :app:assembleDebug
+bash ./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
 
-Windows에서는 `gradlew.bat :app:assembleDebug`를 사용합니다.
+**Windows PowerShell**
+
+```powershell
+.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
+```
+
+디버그 APK는 `app/build/outputs/apk/debug/app-debug.apk`에 생성돼요. 기기에 파일을 복사해 설치하거나, ADB로 연결한 뒤 아래 명령으로 설치할 수 있어요.
+
+```sh
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+## 코드 구조
+
+앱 소스는 `app/src/main/java/com/core/veyraview/`에 있어요.
+
+| 경로 | 역할 |
+| --- | --- |
+| `MainActivity.kt` | 미디어 접근 권한과 MediaStore 변경 감지 |
+| `data/` | MediaStore 조회, 촬영일 추출, 앨범 페이징과 순위 인덱스 |
+| `ui/gallery/` | 폴더 목록, 앨범 레이아웃, 페이지 로딩과 빠른 스크롤 |
+| `ui/viewer/` | 사진·영상 뷰어, 제스처, 화면 보정과 Smart Lens |
+| `ui/settings/` | 설정, 앱 정보, 권한 안내와 제3자 고지 |
+| [`devtool/`](devtool/README.md) | 화면 보정을 검증하는 별도 실험 앱 |
+
+단위 테스트는 `app/src/test/`, 기기 테스트는 `app/src/androidTest/`에 있어요. 대용량 앨범 처리 방식은 [미디어 페이징과 인덱스 문서](docs/LARGE_MEDIA_OPTIMIZATION.md)에 정리했어요.
 
 ## 라이선스 및 법적 고지
 
-폴더 화면의 더보기 메뉴에서 **설정 → 앱 정보 → 라이선스 및 법적 고지**를 열 수 있습니다. 모델과 라이브러리의 고지 원문은 APK에 포함됩니다.
-
-Gradle은 `releaseRuntimeClasspath`에서 배포용 AAR/JAR를 확인하고, 아카이브 안에 들어 있는 고지와 `app/license-notices/`의 원문을 모아 고지 목록을 생성합니다. 모델의 LICENSE와 NOTICE는 `app/src/main/assets/`의 원문을 그대로 사용합니다. 새 라이브러리나 모델을 추가하거나 업데이트하면 출처와 재배포 조건을 검토한 뒤 `app/license-notices/manifest.json`, `runtime-artifacts.txt` 및 [배포 검토 기록](docs/THIRD_PARTY_LICENSE_AUDIT.md)을 갱신합니다.
+앱에 포함된 라이브러리와 모델의 고지 원문은 **더보기 → 설정 → 라이선스 및 법적 고지**에서 볼 수 있어요. Gradle 고지 검증은 런타임 라이브러리, 모델, 고지 파일과 배포 검토 상태를 확인해요.
 
 ```sh
-./gradlew :app:generateReleaseLicenseNotices :app:verifyReleaseLicenses
-./gradlew :app:assembleRelease :app:bundleRelease
+bash ./gradlew :app:generateReleaseLicenseNotices :app:verifyReleaseLicenses
 ```
 
-고지 전문을 모은 배포용 파일과 검증 결과는 `app/build/reports/license-notices/`에 생성됩니다. `assembleRelease`와 `bundleRelease`는 재배포 검증을 통과한 후 패키지의 고지와 파일 목록을 검사합니다. 현재 공개 배포는 AI 가중치 3종의 재배포 조건 확인을 기다리고 있습니다.
+배포용 고지는 `app/build/reports/license-notices/`에 생성돼요. Fast, Ultra, Adaptive LUT의 모델 가중치와 변환본은 재배포 조건 확인이 남아 있고, 릴리즈 빌드는 해당 검증을 거쳐요. 자세한 근거와 검증 항목은 [제3자 라이선스 배포 검토](docs/THIRD_PARTY_LICENSE_AUDIT.md)를 참고하세요.
