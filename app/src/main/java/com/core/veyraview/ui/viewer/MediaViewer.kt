@@ -298,7 +298,6 @@ internal fun MediaViewer(
                     adjustments = adjustments,
                     adjustmentOpen = adjustmentOpen,
                     adjustmentAvailable = adjustmentAvailable,
-                    pageSettled = !pager.isScrollInProgress,
                     onOpenAdjustment = { adjustmentOpen = true },
                     onCloseAdjustment = { adjustmentOpen = false },
                     muted = muted,
@@ -334,7 +333,6 @@ private fun ViewerPage(
     adjustments: ViewerAdjustmentState,
     adjustmentOpen: Boolean,
     adjustmentAvailable: Boolean,
-    pageSettled: Boolean,
     onOpenAdjustment: () -> Unit,
     onCloseAdjustment: () -> Unit,
     muted: Boolean,
@@ -451,7 +449,7 @@ private fun ViewerPage(
                 )
             }
         } else null
-        val smartLens = if (Build.VERSION.SDK_INT >= 33 && active && adjustmentAvailable && showOverlays && pageSettled) {
+        val smartLens = if (Build.VERSION.SDK_INT >= 33 && active && adjustmentAvailable && showOverlays) {
             rememberSmartLens(
                 item, viewedVideo, photo?.takeIf { originalVisible }, animation, animationPaused && !animationResuming, detailOnly,
                 viewport, fitted, gesture.transform,

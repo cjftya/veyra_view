@@ -16,18 +16,23 @@ import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import com.core.veyraview.ui.viewer.SmartLensApplication
 import com.core.veyraview.ui.viewer.SmartLensArea
 import com.core.veyraview.ui.viewer.SmartLensCircle
+import com.core.veyraview.ui.viewer.SmartLensControl
 import com.core.veyraview.ui.viewer.SmartLensFrame
 import com.core.veyraview.ui.viewer.SmartLensMode
 import com.core.veyraview.ui.viewer.SmartLensPhoto
+import com.core.veyraview.ui.viewer.SmartLensResult
 import com.core.veyraview.ui.viewer.SmartLensStatus
 import com.core.veyraview.ui.viewer.readSmartLensModels
 import com.core.veyraview.ui.viewer.runSmartLens
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeNotNull
 import org.junit.Assume.assumeTrue
@@ -38,6 +43,40 @@ import org.junit.runner.RunWith
 @SdkSuppress(minSdkVersion = 33)
 class SmartLensPipelineTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun movingTheLensAndApplyingAgainKeepsTheLastCompletedResult() {
+        val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        try {
+            val control = SmartLensControl()
+            val first = SmartLensApplication(SmartLensArea(Rect(0f, 0f, 0.5f, 0.5f), null), null)
+            val next = SmartLensApplication(SmartLensArea(Rect(0.5f, 0.5f, 1f, 1f), null), null)
+            val firstResult = SmartLensResult(bitmap, first.area.bounds)
+            val nextResult = SmartLensResult(bitmap, next.area.bounds)
+            control.selectMode(SmartLensMode.Ultra)
+            control.apply(first)
+            val firstGeneration = control.generation
+            control.move(Offset(20f, 20f), Size(100f, 100f))
+            control.resize(0.3f)
+            assertEquals(first, control.request)
+            assertTrue(control.publish(firstGeneration, first, firstResult))
+
+            control.apply(next)
+            assertEquals(first to firstResult, control.result)
+            val interrupted = control.generation
+            control.cancel()
+            assertFalse(control.publish(interrupted, next, nextResult))
+            assertEquals(first to firstResult, control.result)
+
+            control.apply(next)
+            assertTrue(control.publish(control.generation, next, nextResult))
+            assertEquals(next to nextResult, control.result)
+            control.clear()
+            assertNull(control.result)
+        } finally {
+            bitmap.recycle()
+        }
+    }
 
     @Test
     fun jpegRegionDecodeUsesExifRotationAndMirror() {

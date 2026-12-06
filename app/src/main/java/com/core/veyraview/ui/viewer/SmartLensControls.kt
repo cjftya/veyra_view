@@ -75,6 +75,9 @@ internal enum class SmartLensScope { Lens, Viewport }
 
 private val SmartLensRadiusRange = 0.08f..0.40f
 
+internal data class SmartLensVideoFrame(val timestamp: Long, val seekGeneration: Long)
+internal data class SmartLensApplication(val area: SmartLensArea, val frame: SmartLensVideoFrame?)
+
 internal class SmartLensControl {
     var animationWork: Job? = null
     private val generations = SmartLensGeneration()
@@ -88,11 +91,11 @@ internal class SmartLensControl {
         private set
     var radius by mutableStateOf(0.22f)
         private set
-    var request by mutableStateOf<SmartLensArea?>(null)
+    var request by mutableStateOf<SmartLensApplication?>(null)
         private set
     var status by mutableStateOf<SmartLensStatus>(SmartLensStatus.Idle)
         private set
-    var result by mutableStateOf<Pair<SmartLensArea, SmartLensResult>?>(null)
+    var result by mutableStateOf<Pair<SmartLensApplication, SmartLensResult>?>(null)
         private set
 
     fun selectMode(value: SmartLensMode) {
@@ -110,7 +113,6 @@ internal class SmartLensControl {
     fun resize(value: Float) {
         val next = value.coerceIn(SmartLensRadiusRange)
         if (next == radius) return
-        clear()
         radius = next
     }
 
@@ -120,18 +122,18 @@ internal class SmartLensControl {
             (center.y + delta.y / viewport.height).coerceIn(0f, 1f),
         )
         if (next == center) return
-        clear()
         center = next
     }
 
-    fun apply(area: SmartLensArea) {
-        clear()
-        request = area
+    fun apply(application: SmartLensApplication) {
+        generations.advance()
+        request = application
         status = SmartLensStatus.Preparing
     }
 
     fun cancel() {
-        clear()
+        generations.advance()
+        request = null
         status = SmartLensStatus.Cancelled
     }
 
@@ -146,21 +148,13 @@ internal class SmartLensControl {
         if (generations.accepts(expected)) status = state
     }
 
-    fun prepare(expected: Long, area: SmartLensArea) {
-        if (!generations.accepts(expected)) return
-        if (result?.first != area) result = null
-        status = SmartLensStatus.Preparing
-    }
-
-    fun publish(expected: Long, area: SmartLensArea, value: SmartLensResult): Boolean {
+    fun publish(expected: Long, application: SmartLensApplication, value: SmartLensResult): Boolean {
         if (!generations.accepts(expected)) return false
-        result = area to value
+        result = application to value
         status = SmartLensStatus.Completed
         return true
     }
 }
-
-private data class SmartLensVideoFrame(val timestamp: Long, val seekGeneration: Long)
 
 @RequiresApi(33)
 private fun ViewerVideoState.frameKey(): SmartLensVideoFrame? {
@@ -220,6 +214,9 @@ internal data class SmartLensUi(
     val area: SmartLensArea?,
     val circle: SmartLensCircle?,
     val result: SmartLensResult?,
+    val selectionApplied: Boolean,
+    val showProgressOnCircle: Boolean,
+    val apply: () -> Unit,
 )
 
 @Composable
@@ -239,7 +236,7 @@ internal fun rememberSmartLens(
 ): SmartLensUi {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalView.current.findViewTreeLifecycleOwner()?.lifecycle
-    val control = remember(item.cover) { SmartLensControl() }
+    val control = remember(item.cover, video, animation) { SmartLensControl() }
     var models by remember(context) { mutableStateOf<Map<SmartLensMode, SmartLensModel>>(emptyMap()) }
     var foreground by remember(lifecycle) { mutableStateOf(lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true) }
     var stableFrame by remember(video) { mutableStateOf<SmartLensVideoFrame?>(null) }
@@ -286,7 +283,10 @@ internal fun rememberSmartLens(
             minOf(viewport.width, viewport.height) * control.radius,
         )
     } else null
-    val frame = stableFrame?.takeIf { video?.userPausedForSmartLens == true && video.ready && !video.playing }
+    val frame = stableFrame?.takeIf {
+        video?.userPausedForSmartLens == true && video.ready && !video.playing &&
+            video.analysisPosition.generation == it.seekGeneration
+    }
     val availability = when {
         models.isEmpty() -> R.string.viewer_sr_models_missing
         (video != null || item.cover.isVideo) && frame == null -> R.string.viewer_sr_pause
@@ -296,25 +296,31 @@ internal fun rememberSmartLens(
     }
     val area = smartLensArea(viewport, fit, transform, circle)
     val request = control.request
+    val completed = control.result
     val generation = control.generation
     val model = models[control.mode]
     val canRun = availability == null && foreground
-    val target = area?.takeIf { canRun && request != null && (control.scope == SmartLensScope.Viewport || area == request) }
+    val viewportScope = control.scope == SmartLensScope.Viewport
+    val requestedArea = if (viewportScope) area else request?.area
+    val target = requestedArea?.takeIf { canRun && request != null && request.frame == frame }
+    val waitForTransform = viewportScope && transforming
     val currentTarget by rememberUpdatedState(target)
     val currentCanRun by rememberUpdatedState(canRun)
-    val currentTransforming by rememberUpdatedState(transforming)
+    val currentWaitForTransform by rememberUpdatedState(waitForTransform)
     val currentFrame by rememberUpdatedState(frame)
     val currentAnimationPaused by rememberUpdatedState(animationPaused)
-    LaunchedEffect(request, canRun, frame, target) {
-        if (request != null && (!canRun || target == null)) control.clear()
+    LaunchedEffect(request, completed?.first, canRun, frame) {
+        if ((request != null && (!canRun || request.frame != frame)) ||
+            (completed != null && (!canRun || completed.first.frame != frame))
+        ) control.clear()
     }
-    LaunchedEffect(generation, target, transforming, frame, model, detailOnly, animationPaused, video) {
-        if (target == null || model == null || transforming) return@LaunchedEffect
-        control.prepare(generation, target)
+    LaunchedEffect(generation, target, waitForTransform, frame, model, detailOnly, animationPaused, video) {
+        if (target == null || model == null || waitForTransform) return@LaunchedEffect
+        control.update(generation, SmartLensStatus.Preparing)
         val work = currentCoroutineContext()[Job]
         var snapshot: Bitmap? = null
         try {
-            if (control.scope == SmartLensScope.Viewport) delay(180)
+            if (viewportScope) delay(180)
             withContext(Dispatchers.IO) { checkSmartLensResources(context) }
             if (video != null || animation != null) {
                 withContext(Dispatchers.Main.immediate) {
@@ -347,10 +353,10 @@ internal fun rememberSmartLens(
                     }
                 },
                 publish = { result ->
-                    currentCanRun && !currentTransforming && currentTarget == target &&
+                    currentCanRun && !currentWaitForTransform && currentTarget == target &&
                         currentFrame == frame && (video == null || video.frameKey() == frame) &&
                         (animation == null || video != null || currentAnimationPaused && !animation.isRunning) &&
-                        control.publish(generation, target, result)
+                        control.publish(generation, SmartLensApplication(target, frame), result)
                 },
             )
         } catch (cancelled: CancellationException) {
@@ -371,9 +377,14 @@ internal fun rememberSmartLens(
             }
         }
     }
-    val visible = control.result?.takeIf { canRun && !compareOriginal && it.first == target && !transforming }?.second
+    val visible = completed?.takeIf { canRun && !compareOriginal && it.first.frame == frame }
     val reticle = circle?.takeIf { availability == null && !compareOriginal }
-    return SmartLensUi(control, models.keys, availability, area, reticle, visible)
+    return SmartLensUi(
+        control, models.keys, availability, area, reticle, visible?.second,
+        selectionApplied = visible != null && visible.first.area == area,
+        showProgressOnCircle = reticle != null && target != null && target == area,
+        apply = { if (canRun && area != null) control.apply(SmartLensApplication(area, frame)) },
+    )
 }
 
 @Composable
@@ -414,7 +425,7 @@ internal fun SmartLensControls(ui: SmartLensUi) {
         }
         TextButton(
             enabled = ui.area != null && ui.availability == null && !state.status.isWorking(),
-            onClick = { ui.area?.let(state::apply) },
+            onClick = ui.apply,
         ) { Text(stringResource(R.string.viewer_sr_apply)) }
     }
 }
@@ -435,7 +446,7 @@ internal fun SmartLensProgress(ui: SmartLensUi, modifier: Modifier = Modifier) {
         else -> return
     }
     Column(modifier.viewerControlBackground().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (ui.circle == null && status.isWorking()) {
+        if (!ui.showProgressOnCircle && status.isWorking()) {
             if (status is SmartLensStatus.Running) {
                 LinearProgressIndicator(progress = { status.done.toFloat() / status.total })
             } else LinearProgressIndicator()
@@ -454,7 +465,7 @@ internal fun SmartLensReticle(ui: SmartLensUi, viewport: Size) {
     val circle = ui.circle ?: return
     val status = ui.control.status
     val running = status as? SmartLensStatus.Running
-    val color = if (status == SmartLensStatus.Completed) Color(0xFFB2D8FF) else Color.White
+    val color = if (ui.selectionApplied) Color(0xFFB2D8FF) else Color.White
     val label = stringResource(R.string.viewer_sr_move)
     val sizeLabel = stringResource(R.string.viewer_sr_size)
     val applied = stringResource(R.string.viewer_sr_applied)
@@ -468,7 +479,8 @@ internal fun SmartLensReticle(ui: SmartLensUi, viewport: Size) {
         (circle.center.x + resizeDirection * circle.radius).coerceIn(insetX, viewport.width - insetX),
         circle.center.y.coerceIn(insetY, viewport.height - insetY),
     )
-    val spinning = status.isWorking() && running == null
+    val showProgress = ui.showProgressOnCircle && status.isWorking()
+    val spinning = showProgress && running == null
     val startAngle = if (spinning) {
         val angle by rememberInfiniteTransition(label = "Lens loading").animateFloat(
             0f, 360f, infiniteRepeatable(tween(850, easing = LinearEasing)), label = "Lens arc",
@@ -480,7 +492,7 @@ internal fun SmartLensReticle(ui: SmartLensUi, viewport: Size) {
             val stroke = Stroke(width = 2.dp.toPx())
             drawCircle(Color.Black.copy(alpha = 0.6f), circle.radius, circle.center, style = Stroke(4.dp.toPx()))
             drawCircle(color.copy(alpha = 0.75f), circle.radius, circle.center, style = stroke)
-            if (status.isWorking()) {
+            if (showProgress) {
                 val sweep = running?.let { 360f * it.done / it.total } ?: 64f
                 drawArc(
                     Color(0xFFB2D8FF), startAngle - 90f, sweep, false,
@@ -499,7 +511,7 @@ internal fun SmartLensReticle(ui: SmartLensUi, viewport: Size) {
                 IntOffset((circle.center.x - circle.radius).roundToInt(), (circle.center.y - circle.radius).roundToInt())
             }.size(diameter).clip(CircleShape).semantics {
                 contentDescription = label
-                if (status == SmartLensStatus.Completed) stateDescription = applied
+                if (ui.selectionApplied) stateDescription = applied
             }.pointerInput(ui.control, viewport) {
                 detectDragGestures { change, delta ->
                     change.consume()
