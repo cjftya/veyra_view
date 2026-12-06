@@ -8,9 +8,7 @@
 
 ## APK 다운로드
 
-[**Veyra View v1.0 APK 다운로드**](https://chatgpt.com/library?file_id=libfile_3442153f793c8191af0d992cdbd5e92d&account_id=personal)
-
-서명된 릴리즈 APK예요. 이 링크는 해당 파일에 접근 권한이 있는 ChatGPT 계정에서 열 수 있어요. 소스에서 빌드하려면 [빌드 및 실행](#빌드-및-실행)을 참고하세요.
+GitHub 공개 다운로드를 준비 중이에요. 소스에서 빌드하려면 [빌드 및 실행](#빌드-및-실행)을 참고하세요.
 
 ## 주요 기능
 
