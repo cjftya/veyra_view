@@ -1,0 +1,2 @@
+# Keep Kotlin collection classes in their packages so package-private superclasses remain accessible.
+-dontrepackage
