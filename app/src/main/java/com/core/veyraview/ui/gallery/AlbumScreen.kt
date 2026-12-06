@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.util.Size
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -174,8 +175,9 @@ internal fun AlbumScreen(
     }
     val title = folder.name.ifBlank { stringResource(R.string.gallery_root_folder) }
     val count = status.count ?: 0
-    val showAlbum = status.ready && count > 0
-    val showCover = access.canRead && !status.ready && !status.error
+    // Keep the same shared cover until its entry animation reaches the album.
+    val showAlbum = entered && status.ready && count > 0
+    val showCover = access.canRead && (!entered || (!status.ready && !status.error))
     val viewerOpen = showAlbum && viewerRank >= 0
     var appliedRestore by remember(window) { mutableStateOf<Pair<Int, Int>?>(null) }
     val restoreId = refreshToken to retry
@@ -193,24 +195,29 @@ internal fun AlbumScreen(
 
     if (showAlbum || showCover) {
         Box(Modifier.fillMaxSize()) {
-            key(showAlbum) {
+            Crossfade(
+                targetState = showAlbum,
+                animationSpec = tween(150),
+                label = "Album cover and media",
+            ) { showItems ->
+                val current = showItems == showAlbum
                 AlbumMosaic(
                     folder = folder,
                     title = title,
                     window = window,
-                    mediaCount = if (showAlbum) count else 1,
+                    mediaCount = if (showItems) count.coerceAtLeast(1) else 1,
                     coverPreview = coverPreview,
                     entered = entered,
-                    active = active && !viewerOpen,
-                    showPosition = showAlbum,
-                    initialRank = entryRank.takeIf { showAlbum } ?: 0,
-                    initialOffset = entryOffset.takeIf { showAlbum } ?: 0,
+                    active = active && !viewerOpen && current,
+                    showPosition = showItems,
+                    initialRank = entryRank.takeIf { showItems } ?: 0,
+                    initialOffset = entryOffset.takeIf { showItems } ?: 0,
                     onAnchor = { rank, uri, offset ->
                         albumRank = rank
                         albumUri = uri
                         albumOffset = offset
                     },
-                    sharedCard = sharedCard,
+                    sharedCard = { id, modifier -> if (current) sharedCard(id, modifier) else modifier },
                     onOpenMedia = { rank, item, thumbnail, sourceBounds ->
                         viewerPreview = thumbnail
                         viewerSourceBounds = sourceBounds
@@ -498,7 +505,7 @@ private fun AlbumMosaic(
                                         media = item,
                                         size = size,
                                         preview = coverPreview.takeIf { index == coverIndex },
-                                        keepPreview = !entered,
+                                        keepPreview = !showPosition,
                                         fastScrolling = fastScrollTouching,
                                         modifier = card.then(visibility),
                                         onPositioned = { cardCoordinates[uri] = it },

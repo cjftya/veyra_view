@@ -8,6 +8,7 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -39,7 +40,8 @@ import kotlinx.coroutines.withContext
 
 internal val GalleryBackground = Color(0xFF181818)
 
-private const val FolderTransitionMillis = 350
+private const val FolderTransitionMillis = 360
+private val FolderTransitionEasing = CubicBezierEasing(0.55f, 0f, 0.18f, 1f)
 
 private val OpenFolderSaver = listSaver<MediaFolder?, Any>(
     save = { folder ->
@@ -114,7 +116,7 @@ internal fun GalleryScreen(
                 modifier.sharedBounds(
                     sharedContentState = rememberSharedContentState(key = id),
                     animatedVisibilityScope = visibility,
-                    boundsTransform = BoundsTransform { _, _ -> tween(FolderTransitionMillis, easing = FastOutSlowInEasing) },
+                    boundsTransform = BoundsTransform { _, _ -> tween(FolderTransitionMillis, easing = FolderTransitionEasing) },
                 )
             }
             if (folder == null) {
