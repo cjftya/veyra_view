@@ -91,7 +91,6 @@ import androidx.compose.ui.unit.dp
 import com.core.veyraview.R
 import com.core.veyraview.data.AlbumMedia
 import com.core.veyraview.data.AlbumPageSize
-import com.core.veyraview.data.FolderCover
 import com.core.veyraview.data.MediaAccess
 import com.core.veyraview.data.MediaFolder
 import com.core.veyraview.data.MediaRecency
@@ -536,9 +535,6 @@ private fun AlbumMosaic(
                             AlbumFastScrollFooter(
                                 listState = listState,
                                 positions = positions,
-                                previewAt = { progress ->
-                                    window.item(positions.previewIndex(progress))?.cover
-                                },
                                 visible = scrollOverlaysVisible,
                                 enabled = scrollOverlaysEnabled,
                                 onScrub = { progress -> scrubValue = progress },
@@ -597,7 +593,6 @@ private fun AlbumScrollDate(preview: AlbumDatePreview, visible: Boolean, modifie
 private fun AlbumFastScrollFooter(
     listState: LazyListState,
     positions: AlbumScrollPositions,
-    previewAt: (Float) -> FolderCover?,
     visible: Boolean,
     enabled: Boolean,
     onScrub: (Float?) -> Unit,
@@ -614,7 +609,6 @@ private fun AlbumFastScrollFooter(
         value = scrubValue ?: scrollProgress,
         visible = visible,
         enabled = enabled,
-        previewAt = previewAt,
         onTouchChange = { touching ->
             finishDrag?.cancel()
             if (touching) {
