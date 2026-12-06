@@ -8,9 +8,9 @@
 
 ## APK 다운로드
 
-[**Veyra View 시작 수정 테스트 APK 다운로드**](https://github.com/cjftya/veyra_view/releases/download/v1.0.1-startup-test/VeyraView_v1.0.1_Startup_Fix_Test.apk)
+[**Veyra View 테스트 APK 다운로드**](https://github.com/cjftya/veyra_view/releases/download/v1.0.1-startup-test/VeyraView_v1.0.1_Test.apk)
 
-v1.0에서 앱을 열자마자 종료되는 문제를 수정한 테스트판이에요. 기존 Veyra View와 함께 설치할 수 있어요. 설치 후 **Veyra 시작 수정 테스트** 아이콘을 열어 주세요.
+v1.0에서 앱을 열자마자 종료되는 문제를 수정한 테스트판이에요. 기존 Veyra View와 함께 설치할 수 있어요. 두 앱 모두 **Veyra View**로 표시되므로, 설치 화면에서 **열기**를 누르면 테스트판을 바로 실행할 수 있어요.
 
 소스에서 빌드하려면 [빌드 및 실행](#빌드-및-실행)을 참고하세요.
 
