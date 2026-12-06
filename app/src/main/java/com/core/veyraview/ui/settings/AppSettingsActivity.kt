@@ -1,6 +1,5 @@
 package com.core.veyraview.ui.settings
 
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -9,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -61,11 +61,20 @@ import com.core.veyraview.data.MediaAccess
 import com.core.veyraview.data.mediaAccess
 import com.core.veyraview.ui.theme.VeyraViewTheme
 
+private const val PermissionSettingsVisited = "permissionSettingsVisited"
+
 internal class AppSettingsActivity : ComponentActivity() {
     private var access by mutableStateOf(MediaAccess(photos = false, videos = false, selected = false))
+    private var permissionSettingsVisited = false
+    private val managePermissions = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        permissionSettingsVisited = true
+        setResult(RESULT_OK)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        permissionSettingsVisited = savedInstanceState?.getBoolean(PermissionSettingsVisited) == true
+        if (permissionSettingsVisited) setResult(RESULT_OK)
         enableEdgeToEdge()
         setContent {
             VeyraViewTheme(dynamicColor = false) {
@@ -73,7 +82,7 @@ internal class AppSettingsActivity : ComponentActivity() {
                     access = access,
                     onClose = ::finish,
                     onManagePermissions = {
-                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        managePermissions.launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                             data = Uri.fromParts("package", packageName, null)
                         })
                     },
@@ -87,10 +96,9 @@ internal class AppSettingsActivity : ComponentActivity() {
         access = mediaAccess(this)
     }
 
-    companion object {
-        fun open(context: Context) {
-            context.startActivity(Intent(context, AppSettingsActivity::class.java))
-        }
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(PermissionSettingsVisited, permissionSettingsVisited)
     }
 }
 
