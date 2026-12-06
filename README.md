@@ -6,7 +6,7 @@
 
 폴더별로 사진과 영상을 탐색하고, 원본 파일을 그대로 둔 채 화면에서 색감과 선명도를 조절하는 Android 갤러리예요.
 
-공개 릴리즈는 모델 재배포 검토가 끝날 때까지 보류 중이에요. 직접 설치해 보려면 [디버그 APK 빌드 및 설치](#빌드-및-실행)를 참고하세요.
+서명된 공개 릴리즈 APK는 준비 중이에요. 직접 설치해 보려면 [디버그 APK 빌드 및 설치](#빌드-및-실행)를 참고하세요.
 
 ## 주요 기능
 
@@ -102,4 +102,4 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 bash ./gradlew :app:generateReleaseLicenseNotices :app:verifyReleaseLicenses
 ```
 
-배포용 고지는 `app/build/reports/license-notices/`에 생성돼요. Fast, Ultra, Adaptive LUT의 모델 가중치와 변환본은 재배포 조건 확인이 남아 있고, 릴리즈 빌드는 해당 검증을 거쳐요. 자세한 근거와 검증 항목은 [제3자 라이선스 배포 검토](docs/THIRD_PARTY_LICENSE_AUDIT.md)를 참고하세요.
+배포용 고지는 `app/build/reports/license-notices/`에 생성돼요. 릴리즈 빌드에서는 모델 원본과 변환본에 대한 검토 기록 및 패키지 고지를 검증해요. 자세한 근거와 검증 항목은 [제3자 라이선스 배포 검토](docs/THIRD_PARTY_LICENSE_AUDIT.md)를 참고하세요.

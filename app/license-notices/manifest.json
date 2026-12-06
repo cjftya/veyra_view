@@ -9,14 +9,16 @@
       "license": "BSD-3-Clause (BSD 3-Clause License)",
       "sources": [
         "https://github.com/quic/aimet-model-zoo/tree/1bd2bf5b17cdda9251437c444009b29e1a25054b/aimet_zoo_torch/quicksrnet",
-        "https://github.com/quic/aimet-model-zoo/releases/download/phase_2_january_artifacts/quicksrnet_large_3x_checkpoint_float32.pth.tar"
+        "https://github.com/quic/aimet-model-zoo/releases/download/phase_2_january_artifacts/quicksrnet_large_3x_checkpoint_float32.pth.tar",
+        "https://aihub.qualcomm.com/models/quicksrnetlarge",
+        "https://github.com/qualcomm/ai-hub-models/blob/main/src/qai_hub_models/models/quicksrnetlarge/model.py"
       ],
       "documents": [
         {"type": "LICENSE", "path": "smart_lens/fast.LICENSE"},
         {"type": "NOTICE", "path": "smart_lens/fast.NOTICE"},
         {"type": "THIRD_PARTY", "path": "smart_lens/fast.UPSTREAM-NOTICE.txt", "name": "AIMET Model Zoo"}
       ],
-      "review": "UNRESOLVED: confirm that BSD-3-Clause applies to redistribution of the published FP32 checkpoint and its ONNX conversion."
+      "review": "VERIFIED: Qualcomm AI Hub identifies the 3x model as BSD-3-Clause and its loader uses the exact upstream FP32 release artifact. The ONNX distribution includes the BSD license and upstream notices."
     },
     {
       "id": "smart-lens-ultra",
@@ -27,13 +29,15 @@
       "license": "Apache-2.0 (Apache License 2.0)",
       "sources": [
         "https://github.com/mv-lab/swin2sr/tree/6f25d7689813f7dd12c5a212b638066fa71bc9e6",
-        "https://github.com/mv-lab/swin2sr/releases/download/v0.0.1/Swin2SR_RealworldSR_X4_64_BSRGAN_PSNR.pth"
+        "https://github.com/mv-lab/swin2sr/releases/download/v0.0.1/Swin2SR_RealworldSR_X4_64_BSRGAN_PSNR.pth",
+        "https://huggingface.co/caidas/swin2SR-realworld-sr-x4-64-bsrgan-psnr",
+        "https://github.com/huggingface/transformers/blob/v4.47.1/src/transformers/models/swin2sr/convert_swin2sr_original_to_pytorch.py"
       ],
       "documents": [
         {"type": "LICENSE", "path": "smart_lens/ultra.LICENSE"},
         {"type": "NOTICE", "path": "smart_lens/ultra.NOTICE"}
       ],
-      "review": "UNRESOLVED: confirm redistribution terms for this checkpoint and any inherited conditions from the base models."
+      "review": "VERIFIED: The authors’ CAIDAS model card identifies the converted Real-World x4 BSRGAN-PSNR weights as Apache-2.0. The Transformers conversion maps to the original release artifact used by Veyra View. The app includes the license, attribution and ONNX conversion disclosure."
     },
     {
       "id": "adaptive-lut",
@@ -44,13 +48,15 @@
       "license": "Apache-2.0 (Apache License 2.0)",
       "sources": [
         "https://github.com/HuiZeng/Image-Adaptive-3DLUT/tree/b491f6df64a588864739a157db271e5c848e1805",
-        "https://github.com/HuiZeng/Image-Adaptive-3DLUT/tree/b491f6df64a588864739a157db271e5c848e1805/pretrained_models/sRGB"
+        "https://github.com/HuiZeng/Image-Adaptive-3DLUT/tree/b491f6df64a588864739a157db271e5c848e1805/pretrained_models/sRGB",
+        "https://github.com/HuiZeng/Image-Adaptive-3DLUT/issues/42#issuecomment-925451093",
+        "https://github.com/HuiZeng/Image-Adaptive-3DLUT/commit/9b59e5db413213ca39ddd7bb5e20b28dc42467bd"
       ],
       "documents": [
         {"type": "LICENSE", "path": "adaptive_lut/LICENSE"},
         {"type": "NOTICE", "path": "adaptive_lut/NOTICE"}
       ],
-      "review": "UNRESOLVED: confirm redistribution terms for both sRGB pretrained weights and their converted outputs."
+      "review": "VERIFIED: The author confirmed Apache licensing for the repository after both exact sRGB weight blobs were published in it. The app distributes the converted weights with Apache-2.0 and conversion notices, without the upstream training images."
     }
   ],
   "libraries": [
