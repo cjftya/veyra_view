@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
                     access = access.value,
                     onRequestAccess = { requestPermissions.launch(mediaPermissions()) },
                     onOpenSettings = { openSettings.launch(Intent(this, AppSettingsActivity::class.java)) },
-                    onRefresh = ::refreshNow,
+                    onRetry = ::refreshNow,
                 )
             }
         }

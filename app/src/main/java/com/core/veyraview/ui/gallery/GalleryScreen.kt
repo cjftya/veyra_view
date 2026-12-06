@@ -88,7 +88,7 @@ internal fun GalleryScreen(
     access: MediaAccess,
     onRequestAccess: () -> Unit,
     onOpenSettings: () -> Unit,
-    onRefresh: () -> Unit,
+    onRetry: () -> Unit,
 ) {
     val context = LocalContext.current
     val gridState = rememberLazyListState()
@@ -170,7 +170,7 @@ internal fun GalleryScreen(
                         access = access,
                         onRequestAccess = onRequestAccess,
                         onOpenSettings = onOpenSettings,
-                        onRefresh = onRefresh,
+                        onRetry = onRetry,
                         sharedCard = sharedCard,
                         onOpenFolder = { selected, bitmap ->
                             if (openedFolder == null && openingFolder == null) {

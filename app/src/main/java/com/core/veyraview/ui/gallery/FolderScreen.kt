@@ -35,7 +35,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -109,7 +108,7 @@ internal fun FolderScreen(
     access: MediaAccess,
     onRequestAccess: () -> Unit,
     onOpenSettings: () -> Unit,
-    onRefresh: () -> Unit,
+    onRetry: () -> Unit,
     sharedCard: @Composable (String, Modifier) -> Modifier,
     onOpenFolder: (MediaFolder, Bitmap?) -> Unit,
 ) {
@@ -117,7 +116,7 @@ internal fun FolderScreen(
     val safePadding = WindowInsets.safeDrawing.asPaddingValues()
     val layoutDirection = LocalLayoutDirection.current
     val toolbar: @Composable () -> Unit = {
-        FolderToolbar(access, onRequestAccess, onOpenSettings, onRefresh)
+        FolderToolbar(access, onRequestAccess, onOpenSettings)
     }
 
     BoxWithConstraints(
@@ -167,7 +166,7 @@ internal fun FolderScreen(
                     when {
                         !access.canRead -> FolderMessage(R.string.gallery_permission, R.string.gallery_allow, onRequestAccess)
                         result == null -> CircularProgressIndicator(color = Color.White)
-                        result.isFailure -> FolderMessage(R.string.gallery_load_error, R.string.gallery_retry, onRefresh)
+                        result.isFailure -> FolderMessage(R.string.gallery_load_error, R.string.gallery_retry, onRetry)
                         else -> FolderMessage(if (access.full) R.string.gallery_empty else R.string.gallery_empty_selected)
                     }
                 }
@@ -300,7 +299,6 @@ private fun FolderToolbar(
     access: MediaAccess,
     onRequestAccess: () -> Unit,
     onOpenSettings: () -> Unit,
-    onRefresh: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val optionsLabel = stringResource(R.string.gallery_options)
@@ -316,39 +314,32 @@ private fun FolderToolbar(
             contentScale = ContentScale.Fit,
             colorFilter = ToolbarLogoMonochrome,
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (access.canRead) {
-                IconButton(onClick = onRefresh) {
-                    Icon(painterResource(R.drawable.ic_gallery_refresh), stringResource(R.string.gallery_refresh))
+        Box {
+            IconButton(
+                onClick = { menuOpen = true },
+                modifier = Modifier.semantics { contentDescription = optionsLabel },
+            ) {
+                Canvas(Modifier.size(24.dp)) {
+                    for (offset in -1..1) {
+                        drawCircle(Color.White, 1.7.dp.toPx(), Offset(center.x, center.y + offset * 6.dp.toPx()))
+                    }
                 }
             }
-            Box {
-                IconButton(
-                    onClick = { menuOpen = true },
-                    modifier = Modifier.semantics { contentDescription = optionsLabel },
-                ) {
-                    Canvas(Modifier.size(24.dp)) {
-                        for (offset in -1..1) {
-                            drawCircle(Color.White, 1.7.dp.toPx(), Offset(center.x, center.y + offset * 6.dp.toPx()))
-                        }
-                    }
-                }
-                DropdownMenu(
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false },
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    if (access.selected && !access.full) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.gallery_change_selection)) }, onClick = {
-                            menuOpen = false
-                            onRequestAccess()
-                        })
-                    }
-                    DropdownMenuItem(text = { Text(stringResource(R.string.gallery_settings)) }, onClick = {
+            DropdownMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                if (access.selected && !access.full) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.gallery_change_selection)) }, onClick = {
                         menuOpen = false
-                        onOpenSettings()
+                        onRequestAccess()
                     })
                 }
+                DropdownMenuItem(text = { Text(stringResource(R.string.gallery_settings)) }, onClick = {
+                    menuOpen = false
+                    onOpenSettings()
+                })
             }
         }
     }
