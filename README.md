@@ -8,7 +8,9 @@
 
 ## APK 다운로드
 
-GitHub 공개 다운로드를 준비 중이에요. 소스에서 빌드하려면 [빌드 및 실행](#빌드-및-실행)을 참고하세요.
+[**Veyra View v1.0 APK 다운로드**](https://github.com/cjftya/veyra_view/releases/download/v1.0/veyra_view_v1.0_release.apk)
+
+서명된 Android 설치 파일이에요. 소스에서 빌드하려면 [빌드 및 실행](#빌드-및-실행)을 참고하세요.
 
 ## 주요 기능
 
