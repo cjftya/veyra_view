@@ -3,6 +3,12 @@
     <string name="settings_permissions">앱 권한</string>
     <string name="settings_about">앱 정보</string>
     <string name="settings_version">앱 버전</string>
+    <string name="settings_permission_photos">사진</string>
+    <string name="settings_permission_videos">동영상</string>
+    <string name="settings_permission_granted">허용됨</string>
+    <string name="settings_permission_selected">선택한 항목만</string>
+    <string name="settings_permission_denied">허용 안 됨</string>
+    <string name="settings_permission_manage">시스템 설정에서 변경</string>
     <string name="settings_back">뒤로</string>
     <string name="licenses_title">라이선스 및 법적 고지</string>
     <string name="licenses_intro">Veyra View에 포함된 외부 구성 요소의 라이선스 및 저작권 정보입니다.</string>

@@ -9,6 +9,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -55,17 +57,22 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.core.veyraview.BuildConfig
 import com.core.veyraview.R
+import com.core.veyraview.data.MediaAccess
+import com.core.veyraview.data.mediaAccess
 import com.core.veyraview.ui.theme.VeyraViewTheme
 
 internal class AppSettingsActivity : ComponentActivity() {
+    private var access by mutableStateOf(MediaAccess(photos = false, videos = false, selected = false))
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             VeyraViewTheme(dynamicColor = false) {
                 AppSettings(
+                    access = access,
                     onClose = ::finish,
-                    onOpenPermissions = {
+                    onManagePermissions = {
                         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                             data = Uri.fromParts("package", packageName, null)
                         })
@@ -75,6 +82,11 @@ internal class AppSettingsActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        access = mediaAccess(this)
+    }
+
     companion object {
         fun open(context: Context) {
             context.startActivity(Intent(context, AppSettingsActivity::class.java))
@@ -82,9 +94,16 @@ internal class AppSettingsActivity : ComponentActivity() {
     }
 }
 
+private enum class SettingsPage(val title: Int) {
+    Home(R.string.gallery_settings),
+    About(R.string.settings_about),
+    Permissions(R.string.settings_permissions),
+    Licenses(R.string.licenses_title),
+}
+
 @Composable
-private fun AppSettings(onClose: () -> Unit, onOpenPermissions: () -> Unit) {
-    var showLicenses by rememberSaveable { mutableStateOf(false) }
+private fun AppSettings(access: MediaAccess, onClose: () -> Unit, onManagePermissions: () -> Unit) {
+    var page by rememberSaveable { mutableStateOf(SettingsPage.Home) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val stateHolder = rememberSaveableStateHolder()
     val context = LocalContext.current
@@ -95,14 +114,16 @@ private fun AppSettings(onClose: () -> Unit, onOpenPermissions: () -> Unit) {
                 stateHolder.removeState("detail/${selectedId}")
                 selectedId = null
             }
-            showLicenses -> {
+            page == SettingsPage.Licenses -> {
                 stateHolder.removeState("licenses")
-                showLicenses = false
+                page = SettingsPage.Home
             }
+            page == SettingsPage.Permissions -> page = SettingsPage.About
+            page == SettingsPage.About -> page = SettingsPage.Home
             else -> onClose()
         }
     }
-    BackHandler(enabled = showLicenses, onBack = goBack)
+    BackHandler(enabled = page != SettingsPage.Home, onBack = goBack)
 
     Scaffold(
         topBar = {
@@ -117,7 +138,7 @@ private fun AppSettings(onClose: () -> Unit, onOpenPermissions: () -> Unit) {
                         Icon(painterResource(R.drawable.ic_settings_back), stringResource(R.string.settings_back))
                     }
                     Text(
-                        stringResource(if (showLicenses) R.string.licenses_title else R.string.gallery_settings),
+                        stringResource(page.title),
                         Modifier.padding(vertical = 8.dp).semantics { heading() },
                         style = MaterialTheme.typography.titleLarge,
                     )
@@ -125,37 +146,73 @@ private fun AppSettings(onClose: () -> Unit, onOpenPermissions: () -> Unit) {
             }
         },
     ) { insets ->
-        val modifier = Modifier.fillMaxSize().padding(insets)
-        if (showLicenses) {
-            val index by produceState<Result<List<LicenseEntry>>?>(null, repository) {
-                value = repository.readIndex()
-            }
-            val entries = index?.getOrNull()
-            val detailId = selectedId
-            when {
-                index == null -> LicenseMessage(R.string.licenses_loading, modifier)
-                entries == null -> LicenseMessage(R.string.licenses_index_error, modifier)
-                detailId == null -> stateHolder.SaveableStateProvider("licenses") {
-                    LicenseList(entries, modifier) { selectedId = it }
+        Crossfade(
+            targetState = page,
+            modifier = Modifier.fillMaxSize().padding(insets),
+            animationSpec = tween(160),
+            label = "Settings page",
+        ) { displayedPage ->
+            val modifier = Modifier.fillMaxSize()
+            when (displayedPage) {
+                SettingsPage.Home -> LazyColumn(modifier) {
+                    item { SettingsRow(stringResource(R.string.settings_about), onClick = { page = SettingsPage.About }) }
+                    item { SettingsRow(stringResource(R.string.licenses_title), onClick = { page = SettingsPage.Licenses }) }
                 }
-                else -> stateHolder.SaveableStateProvider("detail/$detailId") {
-                    val entry = entries.find { it.id == detailId }
-                    if (entry == null) {
-                        LicenseMessage(R.string.licenses_entry_error, modifier)
-                    } else {
-                        LicenseDetail(entry, repository, modifier)
+                SettingsPage.About -> LazyColumn(modifier) {
+                    item { SettingsRow(stringResource(R.string.settings_version), BuildConfig.VERSION_NAME) }
+                    item { SettingsRow(stringResource(R.string.settings_permissions), onClick = { page = SettingsPage.Permissions }) }
+                }
+                SettingsPage.Permissions -> PermissionSettings(access, modifier, onManagePermissions)
+                SettingsPage.Licenses -> {
+                    val index by produceState<Result<List<LicenseEntry>>?>(null, repository) {
+                        value = repository.readIndex()
+                    }
+                    val entries = index?.getOrNull()
+                    val detailId = selectedId
+                    when {
+                        index == null -> LicenseMessage(R.string.licenses_loading, modifier)
+                        entries == null -> LicenseMessage(R.string.licenses_index_error, modifier)
+                        detailId == null -> stateHolder.SaveableStateProvider("licenses") {
+                            LicenseList(entries, modifier) { selectedId = it }
+                        }
+                        else -> stateHolder.SaveableStateProvider("detail/$detailId") {
+                            val entry = entries.find { it.id == detailId }
+                            if (entry == null) {
+                                LicenseMessage(R.string.licenses_entry_error, modifier)
+                            } else {
+                                LicenseDetail(entry, repository, modifier)
+                            }
+                        }
                     }
                 }
             }
-        } else {
-            LazyColumn(modifier) {
-                item { SettingsRow(stringResource(R.string.settings_permissions), onClick = onOpenPermissions) }
-                item { SectionHeading(stringResource(R.string.settings_about)) }
-                item { SettingsRow(stringResource(R.string.settings_version), BuildConfig.VERSION_NAME) }
-                item { SettingsRow(stringResource(R.string.licenses_title), onClick = { showLicenses = true }) }
-            }
         }
     }
+}
+
+@Composable
+private fun PermissionSettings(access: MediaAccess, modifier: Modifier, onManagePermissions: () -> Unit) {
+    LazyColumn(modifier) {
+        item {
+            SettingsRow(
+                stringResource(R.string.settings_permission_photos),
+                stringResource(permissionStatus(access.photos, access.selected)),
+            )
+        }
+        item {
+            SettingsRow(
+                stringResource(R.string.settings_permission_videos),
+                stringResource(permissionStatus(access.videos, access.selected)),
+            )
+        }
+        item { SettingsRow(stringResource(R.string.settings_permission_manage), onClick = onManagePermissions) }
+    }
+}
+
+private fun permissionStatus(granted: Boolean, selected: Boolean): Int = when {
+    granted -> R.string.settings_permission_granted
+    selected -> R.string.settings_permission_selected
+    else -> R.string.settings_permission_denied
 }
 
 @Composable

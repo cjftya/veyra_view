@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_permissions">App permissions</string>
-    <string name="settings_about">About</string>
+    <string name="settings_about">App info</string>
     <string name="settings_version">App version</string>
+    <string name="settings_permission_photos">Photos</string>
+    <string name="settings_permission_videos">Videos</string>
+    <string name="settings_permission_granted">Allowed</string>
+    <string name="settings_permission_selected">Selected items only</string>
+    <string name="settings_permission_denied">Not allowed</string>
+    <string name="settings_permission_manage">Change in system settings</string>
     <string name="settings_back">Back</string>
     <string name="licenses_title">Licenses &amp; Legal Notices</string>
     <string name="licenses_intro">License and copyright information for third-party components included in Veyra View.</string>

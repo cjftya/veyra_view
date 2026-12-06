@@ -26,7 +26,6 @@ class LicenseNoticesTest {
     fun settingsOpensBundledNoticesAndBackReturnsToTheList() {
         compose.onNodeWithContentDescription(label(R.string.gallery_options)).performClick()
         compose.onNodeWithText(label(R.string.gallery_settings)).performClick()
-        compose.onNodeWithText(BuildConfig.VERSION_NAME).assertExists()
         compose.onNodeWithText(label(R.string.licenses_title)).performClick()
 
         val fast = hasText("Smart Lens Fast")
@@ -54,7 +53,12 @@ class LicenseNoticesTest {
 
         compose.onNodeWithContentDescription(label(R.string.settings_back)).performClick()
         compose.runOnUiThread { activeActivity().onBackPressedDispatcher.onBackPressed() }
-        compose.onNodeWithText(label(R.string.settings_permissions)).assertExists()
+        compose.onNodeWithText(label(R.string.settings_about)).performClick()
+        compose.onNodeWithText(BuildConfig.VERSION_NAME).assertExists()
+        compose.onNodeWithText(label(R.string.settings_permissions)).performClick()
+        compose.onNodeWithText(label(R.string.settings_permission_manage)).assertExists()
+        compose.runOnUiThread { activeActivity().onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText(BuildConfig.VERSION_NAME).assertExists()
     }
 
     private fun activeActivity(): ComponentActivity = ActivityLifecycleMonitorRegistry.getInstance()
