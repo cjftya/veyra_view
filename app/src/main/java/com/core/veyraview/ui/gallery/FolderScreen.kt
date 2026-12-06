@@ -339,7 +339,11 @@ private fun FolderToolbar(
                         }
                     }
                 }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    shape = RoundedCornerShape(16.dp),
+                ) {
                     if (access.selected && !access.full) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.gallery_change_selection)) }, onClick = {
                             menuOpen = false
