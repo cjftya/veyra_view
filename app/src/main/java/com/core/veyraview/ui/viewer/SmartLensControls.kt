@@ -17,15 +17,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,8 +36,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -47,8 +49,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -67,6 +72,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 internal enum class SmartLensScope { Lens, Viewport }
+
+private val SmartLensRadiusRange = 0.08f..0.40f
 
 internal class SmartLensControl {
     var animationWork: Job? = null
@@ -101,16 +108,20 @@ internal class SmartLensControl {
     }
 
     fun resize(value: Float) {
+        val next = value.coerceIn(SmartLensRadiusRange)
+        if (next == radius) return
         clear()
-        radius = value
+        radius = next
     }
 
     fun move(delta: Offset, viewport: Size) {
-        clear()
-        center = Offset(
+        val next = Offset(
             (center.x + delta.x / viewport.width).coerceIn(0f, 1f),
             (center.y + delta.y / viewport.height).coerceIn(0f, 1f),
         )
+        if (next == center) return
+        clear()
+        center = next
     }
 
     fun apply(area: SmartLensArea) {
@@ -406,10 +417,6 @@ internal fun SmartLensControls(ui: SmartLensUi) {
             onClick = { ui.area?.let(state::apply) },
         ) { Text(stringResource(R.string.viewer_sr_apply)) }
     }
-    if (state.scope == SmartLensScope.Lens && ui.availability == null) {
-        val sizeLabel = stringResource(R.string.viewer_sr_size)
-        Slider(state.radius, state::resize, Modifier.semantics { contentDescription = sizeLabel }, valueRange = 0.08f..0.40f)
-    }
 }
 
 internal fun SmartLensStatus.isWorking() = this == SmartLensStatus.Preparing || this == SmartLensStatus.Loading ||
@@ -449,13 +456,17 @@ internal fun SmartLensReticle(ui: SmartLensUi, viewport: Size) {
     val running = status as? SmartLensStatus.Running
     val color = if (status == SmartLensStatus.Completed) Color(0xFFB2D8FF) else Color.White
     val label = stringResource(R.string.viewer_sr_move)
+    val sizeLabel = stringResource(R.string.viewer_sr_size)
     val applied = stringResource(R.string.viewer_sr_applied)
-    val handleRadius = with(LocalDensity.current) { 20.dp.toPx() }
+    val density = LocalDensity.current
+    val handleRadius = with(density) { 20.dp.toPx() }
+    val diameter = with(density) { (circle.radius * 2).toDp() }
+    val resizeDirection = if (circle.center.x <= viewport.width / 2) 1f else -1f
     val insetX = minOf(handleRadius, viewport.width / 2)
     val insetY = minOf(handleRadius, viewport.height / 2)
     val handle = Offset(
-        circle.center.x.coerceIn(insetX, viewport.width - insetX),
-        (circle.center.y - circle.radius).coerceIn(insetY, viewport.height - insetY),
+        (circle.center.x + resizeDirection * circle.radius).coerceIn(insetX, viewport.width - insetX),
+        circle.center.y.coerceIn(insetY, viewport.height - insetY),
     )
     val spinning = status.isWorking() && running == null
     val startAngle = if (spinning) {
@@ -464,32 +475,55 @@ internal fun SmartLensReticle(ui: SmartLensUi, viewport: Size) {
         )
         angle
     } else 0f
-    Canvas(Modifier.fillMaxSize()) {
-        val stroke = Stroke(width = 2.dp.toPx())
-        drawCircle(Color.Black.copy(alpha = 0.6f), circle.radius, circle.center, style = Stroke(4.dp.toPx()))
-        drawCircle(color.copy(alpha = 0.75f), circle.radius, circle.center, style = stroke)
-        if (status.isWorking()) {
-            val sweep = running?.let { 360f * it.done / it.total } ?: 64f
-            drawArc(
-                Color(0xFFB2D8FF), startAngle - 90f, sweep, false,
-                circle.center - Offset(circle.radius, circle.radius),
-                Size(circle.radius * 2, circle.radius * 2), style = Stroke(4.dp.toPx()),
-            )
-        }
-        drawCircle(Color.Black.copy(alpha = 0.55f), 8.dp.toPx(), handle)
-        drawCircle(color, 4.dp.toPx(), handle)
-    }
-    Box(
-        Modifier.offset {
-            IntOffset((handle.x - handleRadius).roundToInt(), (handle.y - handleRadius).roundToInt())
-        }.size(40.dp).semantics {
-            contentDescription = label
-            if (status == SmartLensStatus.Completed) stateDescription = applied
-        }.pointerInput(ui.control, viewport) {
-            detectDragGestures { change, delta ->
-                change.consume()
-                ui.control.move(delta, viewport)
+    Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = Stroke(width = 2.dp.toPx())
+            drawCircle(Color.Black.copy(alpha = 0.6f), circle.radius, circle.center, style = Stroke(4.dp.toPx()))
+            drawCircle(color.copy(alpha = 0.75f), circle.radius, circle.center, style = stroke)
+            if (status.isWorking()) {
+                val sweep = running?.let { 360f * it.done / it.total } ?: 64f
+                drawArc(
+                    Color(0xFFB2D8FF), startAngle - 90f, sweep, false,
+                    circle.center - Offset(circle.radius, circle.radius),
+                    Size(circle.radius * 2, circle.radius * 2), style = Stroke(4.dp.toPx()),
+                )
             }
-        },
-    )
+            drawCircle(Color.Black.copy(alpha = 0.55f), 4.dp.toPx(), circle.center)
+            drawCircle(color, 2.dp.toPx(), circle.center)
+            drawCircle(Color.Black.copy(alpha = 0.75f), 9.dp.toPx(), handle)
+            drawCircle(color, 7.dp.toPx(), handle, style = stroke)
+            drawLine(color, handle - Offset(3.dp.toPx(), 0f), handle + Offset(3.dp.toPx(), 0f), stroke.width)
+        }
+        Box(
+            Modifier.absoluteOffset {
+                IntOffset((circle.center.x - circle.radius).roundToInt(), (circle.center.y - circle.radius).roundToInt())
+            }.size(diameter).clip(CircleShape).semantics {
+                contentDescription = label
+                if (status == SmartLensStatus.Completed) stateDescription = applied
+            }.pointerInput(ui.control, viewport) {
+                detectDragGestures { change, delta ->
+                    change.consume()
+                    ui.control.move(delta, viewport)
+                }
+            },
+        )
+        Box(
+            Modifier.absoluteOffset {
+                IntOffset((handle.x - handleRadius).roundToInt(), (handle.y - handleRadius).roundToInt())
+            }.size(40.dp).semantics {
+                contentDescription = sizeLabel
+                progressBarRangeInfo = ProgressBarRangeInfo(ui.control.radius, SmartLensRadiusRange)
+                setProgress { value ->
+                    ui.control.resize(value)
+                    true
+                }
+            }.pointerInput(ui.control, viewport, resizeDirection) {
+                val shortEdge = minOf(viewport.width, viewport.height)
+                detectDragGestures { change, delta ->
+                    change.consume()
+                    ui.control.resize(ui.control.radius + resizeDirection * delta.x / shortEdge)
+                }
+            },
+        )
+    }
 }

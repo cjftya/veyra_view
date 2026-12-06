@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -256,7 +257,7 @@ class ViewerBitmapInteractionTest {
     }
 
     @Test
-    fun fastLensCompletesInTheViewerAndOffHidesTheReticle() {
+    fun fastLensCanBeMovedAndResizedOnScreenBeforeApplying() {
         assumeTrue(SmartLensMode.Fast in readSmartLensModels(compose.activity))
         val file = File.createTempFile("viewer-lens-", ".jpg", compose.activity.cacheDir)
         val bitmap = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
@@ -273,6 +274,15 @@ class ViewerBitmapInteractionTest {
             description(R.string.viewer_adjust).performClick()
             text(R.string.viewer_sr_title).performClick()
             text(R.string.viewer_sr_fast).performClick()
+            val resize = description(R.string.viewer_sr_size)
+            val range = SemanticsProperties.ProgressBarRangeInfo
+            val originalRadius = resize.fetchSemanticsNode().config[range].current
+            resize.performTouchInput { swipe(center, center.copy(x = center.x - width * 1.2f)) }
+            assertTrue(resize.fetchSemanticsNode().config[range].current < originalRadius)
+            val lens = description(R.string.viewer_sr_move)
+            val originalCenter = lens.fetchSemanticsNode().boundsInRoot.center
+            lens.performTouchInput { swipe(center, center.copy(x = center.x - width * 0.6f)) }
+            assertTrue(lens.fetchSemanticsNode().boundsInRoot.center.x < originalCenter.x)
             text(R.string.viewer_sr_apply).performClick()
             waitForLensResult()
             text(R.string.viewer_sr_off).performClick()
