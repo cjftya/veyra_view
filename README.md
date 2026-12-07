@@ -8,9 +8,13 @@
 
 ## APK 다운로드
 
-[**Veyra View Smart Lens 디버그 APK 다운로드**](https://github.com/cjftya/veyra_view/releases/download/v1.0.1-startup-test/Veyra_View_Smart_Lens_Debug.apk)
+[**Veyra View Smart Lens Ultra 2스레드 APK 다운로드**](https://github.com/cjftya/veyra_view/releases/download/v1.0.1-startup-test/Veyra_View_Smart_Lens_Ultra2_Debug.apk)
 
-Smart Lens의 스레드 정책과 성능 계측을 적용한 검증용 APK예요. Fast와 Ultra의 기본값은 1스레드예요.
+**Veyra View Ultra 2**로 따로 설치되는 비교용 디버그 APK예요. 앱에서 Ultra를 선택하면 기기 자원에 여유가 있을 때 타일 내부 연산을 2스레드로 실행해요. 발열이나 메모리 상태에 따라 1스레드로 낮추며, Fast는 1스레드예요.
+
+[기존 Smart Lens 1스레드 APK 다운로드](https://github.com/cjftya/veyra_view/releases/download/v1.0.1-startup-test/Veyra_View_Smart_Lens_Debug.apk)
+
+같은 사진과 렌즈 범위에서 Ultra를 적용하면 두 빌드를 비교할 수 있어요.
 
 소스에서 빌드하려면 [빌드 및 실행](#빌드-및-실행)을 참고하세요.
 
