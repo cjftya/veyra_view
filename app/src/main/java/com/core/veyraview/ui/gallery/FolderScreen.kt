@@ -105,6 +105,8 @@ internal fun FolderScreen(
     previousColumnCount: Int,
     onColumnCountChanged: (Int) -> Unit,
     layoutSeed: Int,
+    ambient: GalleryAmbientController,
+    ambientActive: Boolean,
     access: MediaAccess,
     onRequestAccess: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -152,6 +154,8 @@ internal fun FolderScreen(
                     top = safePadding.calculateTopPadding(),
                     bottom = safePadding.calculateBottomPadding() + 16.dp,
                 ),
+                ambient = ambient,
+                ambientActive = ambientActive,
                 toolbar = toolbar,
                 sharedCard = sharedCard,
                 onOpenFolder = onOpenFolder,
@@ -211,6 +215,8 @@ private fun FolderGrid(
     previousColumnCount: Int,
     onColumnCountChanged: (Int) -> Unit,
     contentPadding: PaddingValues,
+    ambient: GalleryAmbientController,
+    ambientActive: Boolean,
     toolbar: @Composable () -> Unit,
     sharedCard: @Composable (String, Modifier) -> Modifier,
     onOpenFolder: (MediaFolder, Bitmap?) -> Unit,
@@ -258,7 +264,28 @@ private fun FolderGrid(
         val backgroundScrollOffset = remember(state, scrollStarts) {
             { scrollStarts.getOrNull(state.firstVisibleItemIndex)?.plus(state.firstVisibleItemScrollOffset) ?: 0L }
         }
-        Spacer(Modifier.matchParentSize().galleryParallax(horizontal = false, scrollOffset = backgroundScrollOffset))
+        ObserveGalleryAmbient(ambient) {
+            if (!ambientActive) null else with(density) {
+                ambient.viewport(
+                    layout = state.layoutInfo,
+                    groups = groups,
+                    horizontal = false,
+                    pitch = pitch.toPx(),
+                    gap = TileGap.toPx(),
+                    scrollOffset = backgroundScrollOffset(),
+                    scrolling = state.isScrollInProgress,
+                    density = this.density,
+                    keyAt = { folders.getOrNull(it)?.cover?.paletteKey() },
+                )
+            }
+        }
+        Spacer(
+            Modifier.matchParentSize().galleryParallax(
+                horizontal = false,
+                ambient = ambient,
+                scrollOffset = backgroundScrollOffset,
+            ),
+        )
         LazyColumn(
             state = state,
             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
@@ -273,7 +300,8 @@ private fun FolderGrid(
                         .height(pitch * group.rowCount - TileGap),
                 ) {
                     group.tiles.forEachIndexed { index, tile ->
-                        val folder = folders[group.startIndex + index]
+                        val rank = group.startIndex + index
+                        val folder = folders[rank]
                         val width = pitch * tile.columns - TileGap
                         val height = pitch * tile.rows - TileGap
                         val coverSize = with(density) { Size(width.roundToPx(), height.roundToPx()) }
@@ -282,6 +310,8 @@ private fun FolderGrid(
                                 folder = folder,
                                 wide = tile.columns > 1,
                                 coverSize = coverSize,
+                                ambient = ambient,
+                                rank = rank,
                                 modifier = sharedCard(folder.id, Modifier.offset(pitch * tile.column, pitch * tile.row))
                                     .size(width, height),
                                 onOpen = { onOpenFolder(folder, it) },
@@ -350,10 +380,13 @@ private fun FolderCard(
     folder: MediaFolder,
     wide: Boolean,
     coverSize: Size,
+    ambient: GalleryAmbientController,
+    rank: Int,
     modifier: Modifier,
     onOpen: (Bitmap?) -> Unit,
 ) {
     val thumbnail = rememberMediaThumbnail(folder.cover, coverSize)
+    RegisterGalleryThumbnail(ambient, rank, folder.cover, thumbnail)
     Box(
         modifier
             .dropShadow(shape = FolderCardShape, shadow = FolderCardShadow)

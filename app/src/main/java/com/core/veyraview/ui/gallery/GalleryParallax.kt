@@ -13,8 +13,12 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun Modifier.galleryParallax(horizontal: Boolean, scrollOffset: () -> Long): Modifier {
-    val layer = remember(horizontal, scrollOffset) {
+internal fun Modifier.galleryParallax(
+    horizontal: Boolean,
+    ambient: GalleryAmbientController? = null,
+    scrollOffset: () -> Long,
+): Modifier {
+    val layer = remember(horizontal, ambient, scrollOffset) {
         Modifier.drawWithCache {
             val along = if (horizontal) size.width else size.height
             val across = if (horizontal) size.height else size.width
@@ -23,16 +27,20 @@ internal fun Modifier.galleryParallax(horizontal: Boolean, scrollOffset: () -> L
             // The mirrored shader repeats after twice its projected length on the scroll axis.
             val period = 2f * span * (1f + tilt * tilt)
             val direction = if (horizontal && layoutDirection == LayoutDirection.Rtl) -1 else 1
-            val paint = Paint(Paint.DITHER_FLAG).apply {
-                shader = LinearGradient(
-                    0f, 0f, span, span * tilt,
-                    intArrayOf(0xFF18191E.toInt(), 0xFF303748.toInt(), 0xFF1B1D24.toInt()),
-                    floatArrayOf(0f, 0.56f, 1f),
-                    Shader.TileMode.MIRROR,
-                )
-            }
+            val paint = Paint(Paint.DITHER_FLAG)
+            val colors = IntArray(3)
+            val positions = floatArrayOf(0f, 0.56f, 1f)
+            var drawnStops: GalleryGradientStops? = null
 
             onDrawBehind {
+                val stops = ambient?.stops ?: DefaultGalleryGradient
+                if (stops != drawnStops) {
+                    colors[0] = stops.start
+                    colors[1] = stops.middle
+                    colors[2] = stops.end
+                    paint.shader = LinearGradient(0f, 0f, span, span * tilt, colors, positions, Shader.TileMode.MIRROR)
+                    drawnStops = stops
+                }
                 val phase = galleryGradientPhase(scrollOffset(), direction, period)
                 drawIntoCanvas { target ->
                     val canvas = target.nativeCanvas

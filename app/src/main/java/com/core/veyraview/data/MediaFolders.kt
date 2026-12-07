@@ -207,6 +207,8 @@ private fun decodePhotoCover(
         }
         val size = coverDecodeSize(info.size.width, info.size.height, target)
         decoder.setTargetSize(size.width, size.height)
+        // The gallery samples the same thumbnail on a CPU worker after decode.
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
     }
     mimeType?.let { onImageDecoded?.invoke(it, animated) }
     return bitmap

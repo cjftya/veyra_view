@@ -101,6 +101,8 @@ internal fun GalleryScreen(
     val loadKey = AlbumLoadKey(access, refreshToken)
     val accessRefresh = refreshToken.takeUnless { access.full }
     var coverPreview by remember(access, accessRefresh) { mutableStateOf<Bitmap?>(null) }
+    val ambientCache = remember(access, accessRefresh) { GalleryPaletteCache() }
+    val folderAmbient = remember(ambientCache) { GalleryAmbientController(ambientCache) }
     val latestLoadKey by rememberUpdatedState(loadKey)
     BackHandler(enabled = openingFolder != null) {
         openingFolder = null
@@ -167,6 +169,8 @@ internal fun GalleryScreen(
                         previousColumnCount = folderColumnCount,
                         onColumnCountChanged = { folderColumnCount = it },
                         layoutSeed = layoutSeed,
+                        ambient = folderAmbient,
+                        ambientActive = openedFolder == null && transition.currentState == EnterExitState.Visible,
                         access = access,
                         onRequestAccess = onRequestAccess,
                         onOpenSettings = onOpenSettings,
@@ -193,6 +197,7 @@ internal fun GalleryScreen(
                     loadKey = loadKey,
                     session = album.session,
                     coverPreview = coverPreview,
+                    ambientCache = ambientCache,
                     entered = transition.currentState == EnterExitState.Visible,
                     active = openedFolder?.id == album.folder.id,
                     sharedCard = sharedCard,

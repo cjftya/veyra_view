@@ -45,11 +45,13 @@ internal fun AlbumScreen(
     loadKey: AlbumLoadKey,
     session: AlbumSession,
     coverPreview: Bitmap?,
+    ambientCache: GalleryPaletteCache = remember { GalleryPaletteCache() },
     entered: Boolean,
     active: Boolean,
     sharedCard: @Composable (String, Modifier) -> Modifier,
     onBack: () -> Unit,
 ) {
+    val ambient = remember(folder.id, ambientCache) { GalleryAmbientController(ambientCache) }
     var retry by rememberSaveable(folder.id) { mutableIntStateOf(0) }
     var albumRank by rememberSaveable(folder.id) { mutableIntStateOf(0) }
     var albumOffset by rememberSaveable(folder.id) { mutableIntStateOf(0) }
@@ -122,6 +124,7 @@ internal fun AlbumScreen(
                     window = window,
                     mediaCount = count,
                     coverPreview = coverPreview,
+                    ambient = ambient,
                     entered = entered,
                     active = active && !viewerOpen,
                     initialRank = entryRank,

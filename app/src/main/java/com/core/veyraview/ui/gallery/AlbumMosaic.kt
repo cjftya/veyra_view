@@ -116,6 +116,7 @@ internal fun AlbumMosaic(
     window: AlbumWindow,
     mediaCount: Int,
     coverPreview: Bitmap?,
+    ambient: GalleryAmbientController,
     entered: Boolean,
     active: Boolean,
     initialRank: Int,
@@ -272,7 +273,30 @@ internal fun AlbumMosaic(
         val backgroundScrollOffset = remember(listState, positions) {
             { positions.scrollOffsetAt(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) }
         }
-        Spacer(Modifier.matchParentSize().galleryParallax(horizontal = true, scrollOffset = backgroundScrollOffset))
+        ObserveGalleryAmbient(ambient) {
+            if (!entered || !active || closingViewport != null || scrubValue != null || pendingSeek != null) {
+                null
+            } else {
+                ambient.viewport(
+                    layout = listState.layoutInfo,
+                    groups = groups,
+                    horizontal = true,
+                    pitch = pitchPx.toFloat(),
+                    gap = gapPx.toFloat(),
+                    scrollOffset = backgroundScrollOffset(),
+                    scrolling = listState.isScrollInProgress,
+                    density = density.density,
+                    keyAt = { window.item(it)?.cover?.paletteKey() },
+                )
+            }
+        }
+        Spacer(
+            Modifier.matchParentSize().galleryParallax(
+                horizontal = true,
+                ambient = ambient,
+                scrollOffset = backgroundScrollOffset,
+            ),
+        )
         Column(Modifier.fillMaxSize().windowInsetsPadding(albumInsets)) {
             AlbumToolbar(
                 title = title,
@@ -328,6 +352,8 @@ internal fun AlbumMosaic(
                                     }
                                     AlbumCard(
                                         media = item,
+                                        ambient = ambient,
+                                        rank = index,
                                         size = size,
                                         preview = coverPreview.takeIf { index == coverIndex },
                                         usePreviewFirst = !entered,
@@ -554,6 +580,8 @@ internal fun AlbumToolbar(title: String, position: String, onBack: () -> Unit) {
 @Composable
 private fun AlbumCard(
     media: AlbumMedia,
+    ambient: GalleryAmbientController,
+    rank: Int,
     size: Size,
     preview: Bitmap?,
     usePreviewFirst: Boolean,
@@ -564,6 +592,7 @@ private fun AlbumCard(
 ) {
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val decoded = rememberAlbumThumbnail(media.cover, size, if (fastScrolling) FastScrollThumbnailDelayMillis else 0L)
+    RegisterGalleryThumbnail(ambient, rank, media.cover, decoded?.bitmap)
     val thumbnail = if (usePreviewFirst) preview ?: decoded?.bitmap else decoded?.bitmap ?: preview
     val card = modifier.clip(AlbumCardShape).background(Color(0xFF222225)).onGloballyPositioned {
         coordinates = it
