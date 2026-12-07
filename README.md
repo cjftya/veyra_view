@@ -8,9 +8,9 @@
 
 ## APK 다운로드
 
-[**Veyra View 앰비언트 패럴랙스 APK 다운로드**](https://github.com/cjftya/veyra_view/releases/download/v1.0.1-startup-test/Veyra_View_Ambient_Parallax_Debug.apk)
+[**Veyra View 마이크로 인터랙션 APK 다운로드**](https://github.com/cjftya/veyra_view/releases/download/v1.0.1-startup-test/Veyra_View_Microinteractions_Debug.apk)
 
-폴더 목록과 앨범에서 보이는 썸네일의 색에 따라 배경이 부드럽게 바뀌는 기능을 확인할 수 있는 디버그 APK예요.
+폴더 전환, 사진 넘기기, 더블탭 확대, 자동 보정과 Smart Lens의 표시 효과, 버튼 피드백을 개선한 디버그 APK예요.
 
 소스에서 빌드하려면 [빌드 및 실행](#빌드-및-실행)을 참고하세요.
 
