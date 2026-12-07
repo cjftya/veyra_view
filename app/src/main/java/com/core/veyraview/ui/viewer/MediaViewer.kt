@@ -21,8 +21,10 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -52,7 +54,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -118,6 +119,7 @@ import com.core.veyraview.data.MotionPhotoVideo
 import com.core.veyraview.data.canContainMotionPhoto
 import com.core.veyraview.data.hasHdrEncoding
 import com.core.veyraview.data.readMotionPhotoVideo
+import com.core.veyraview.ui.MotionIconButton
 import com.core.veyraview.ui.rememberMediaThumbnail
 import com.core.veyraview.ui.theme.GalleryBackground
 import kotlin.math.abs
@@ -139,6 +141,7 @@ private class ViewerGesture {
 
     fun cancelZoom() {
         zoomJob?.cancel()
+        zoomJob = null
         zoomTarget = null
     }
 }
@@ -293,6 +296,11 @@ internal fun MediaViewer(
                         rootOrigin?.let { returnTarget?.bounds?.translate(-it) }
                     } else null,
                     exitProgress = { exit.value },
+                    swipeScale = {
+                        if (canSwipeMedia) {
+                            viewerSwipeScale(pager.getOffsetDistanceInPages(page))
+                        } else 1f
+                    },
                     showOverlays = !entering && !closing,
                     controlsVisible = controlsVisible,
                     adjustments = adjustments,
@@ -328,6 +336,7 @@ private fun ViewerPage(
     entering: Boolean,
     exitBounds: Rect?,
     exitProgress: () -> Float,
+    swipeScale: () -> Float,
     showOverlays: Boolean,
     controlsVisible: Boolean,
     adjustments: ViewerAdjustmentState,
@@ -427,7 +436,7 @@ private fun ViewerPage(
         // Keep the shared thumbnail/original fade and special media on their existing path.
         val directBitmap = (drawable as? BitmapDrawable)?.bitmap?.takeIf { sdr && originalVisible }
         val adjustment = if (active && adjustmentAvailable) {
-            val adjustment = adjustments.effective(automaticResult?.getOrNull())
+            val adjustment = adjustments.rememberDisplayedAdjustment(item.cover, automaticResult?.getOrNull())
             ViewerEnhancementMetrics(
                 video,
                 when {
@@ -487,18 +496,29 @@ private fun ViewerPage(
                     if (!canTransform) return@pointerInput
                     detectTapGestures(
                         onTap = { currentOnTap() },
-                        onDoubleTap = { origin ->
+                        onDoubleTap = zoom@ { origin ->
                             val intendedScale = gesture.zoomTarget ?: gesture.transform.scale
                             val target = if (intendedScale > ViewerBaseScale) ViewerBaseScale else ViewerDoubleTapScale
                             val initial = gesture.transform
                             val destination = initial.move(target, origin, Offset.Zero, currentViewport, currentFit)
                             gesture.cancelZoom()
+                            if (initial == destination) return@zoom
                             gesture.zoomTarget = target
                             gesture.zoomJob = scope.launch {
-                                animate(0f, 1f, animationSpec = tween(240, easing = FastOutSlowInEasing)) { fraction, _ ->
-                                    gesture.transform = initial.interpolate(destination, fraction)
+                                animate(
+                                    0f,
+                                    1f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMedium,
+                                        visibilityThreshold = 0.002f,
+                                    ),
+                                ) { fraction, _ ->
+                                    gesture.transform = initial.interpolate(destination, fraction.coerceIn(0f, 1f))
                                         .bounded(currentViewport, currentFit)
                                 }
+                                gesture.transform = destination.bounded(currentViewport, currentFit)
+                                gesture.zoomJob = null
                                 gesture.zoomTarget = null
                             }
                         },
@@ -555,8 +575,9 @@ private fun ViewerPage(
                             exitTransform != null -> ((1f - closingProgress) / 0.25f).coerceAtMost(1f)
                             else -> 1f - closingProgress
                         }
-                        scaleX = transform.scale
-                        scaleY = transform.scale
+                        val scale = transform.scale * swipeScale()
+                        scaleX = scale
+                        scaleY = scale
                         translationX = transform.offset.x
                         translationY = transform.offset.y
                     },
@@ -768,7 +789,7 @@ private fun ViewerToolbar(position: Int, count: Int, onBack: () -> Unit, modifie
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(
+        MotionIconButton(
             onClick = onBack,
             modifier = Modifier.size(48.dp)
                 .semantics { contentDescription = label },

@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -70,6 +69,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.core.veyraview.R
 import com.core.veyraview.data.MotionPhotoVideo
+import com.core.veyraview.ui.MotionIconButton
 import com.core.veyraview.ui.formatVideoTime
 import kotlin.math.roundToLong
 import kotlinx.coroutines.delay
@@ -374,7 +374,7 @@ private fun VideoTransportBar(
                 )
                 Spacer(Modifier.weight(1f))
                 if (onOpenAdjustment != null) ViewerAdjustButton(onOpenAdjustment)
-                IconButton(
+                MotionIconButton(
                     onClick = onToggleMute,
                     modifier = Modifier.semantics { contentDescription = muteLabel },
                 ) {
@@ -402,7 +402,7 @@ private fun TimelineTrack(progress: Float, enabled: Boolean) {
 @Composable
 internal fun VideoPlayButton(playing: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val label = stringResource(if (playing) R.string.viewer_pause else R.string.viewer_play)
-    IconButton(onClick, modifier.semantics { contentDescription = label }) {
+    MotionIconButton(onClick, modifier.semantics { contentDescription = label }) {
         if (playing) {
             Canvas(Modifier.size(24.dp)) {
                 val bar = size.width * 0.18f

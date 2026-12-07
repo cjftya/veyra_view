@@ -59,6 +59,21 @@ class ViewerAdjustmentTest {
     }
 
     @Test
+    fun fadingAutoLeavesManualValuesAndOriginalPreviewIntact() {
+        val state = ViewerAdjustmentState()
+        val manual = ViewerAdjustments(contrast = 1.2f)
+        val auto = EnhancementResult(tone = ViewerAdjustments(gamma = 1.24f))
+        state.change(manual)
+        state.strength = 0.6f
+
+        assertEquals(ViewerAdjustment(manual, auto, 0.3f), state.effective(auto, autoStrength = 0.3f))
+        assertEquals(ViewerAdjustment(manual, strength = 0.6f), state.effective(auto, autoStrength = 0f))
+
+        state.original = true
+        assertEquals(ViewerAdjustment(ViewerAdjustments.Original), state.effective(auto, autoStrength = 0.3f))
+    }
+
+    @Test
     fun brightBackgroundDoesNotHideDarkSubjectAndGammaProtectsWhites() {
         val histogram = IntArray(256).apply {
             for (bin in 20..63) this[bin] = 10

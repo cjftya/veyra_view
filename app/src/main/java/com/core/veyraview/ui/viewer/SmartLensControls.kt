@@ -1,12 +1,15 @@
 package com.core.veyraview.ui.viewer
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,8 +37,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -46,11 +51,13 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.core.veyraview.R
+import com.core.veyraview.ui.pressScale
 import kotlin.math.roundToInt
 
 @Composable
 internal fun SmartLensControls(ui: SmartLensUi) {
     val state = ui.control
+    val haptics = LocalHapticFeedback.current
     var expanded by remember { mutableStateOf(false) }
     TextButton(onClick = { expanded = !expanded }) { Text(stringResource(R.string.viewer_sr_title)) }
     if (!expanded) return
@@ -64,7 +71,12 @@ internal fun SmartLensControls(ui: SmartLensUi) {
             FilterChip(
                 selected = mode == state.mode,
                 enabled = mode == SmartLensMode.Off || mode in ui.models,
-                onClick = { state.selectMode(mode) },
+                onClick = {
+                    if (mode != state.mode) {
+                        state.selectMode(mode)
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    }
+                },
                 label = { Text(stringResource(label)) },
             )
         }
@@ -84,10 +96,20 @@ internal fun SmartLensControls(ui: SmartLensUi) {
         TextButton(enabled = state.scope != SmartLensScope.Viewport, onClick = { state.selectScope(SmartLensScope.Viewport) }) {
             Text(stringResource(R.string.viewer_sr_full))
         }
+        val applyInteractions = remember { MutableInteractionSource() }
         TextButton(
             enabled = ui.area != null && ui.availability == null && !state.status.isWorking(),
-            onClick = ui.apply,
-        ) { Text(stringResource(R.string.viewer_sr_apply)) }
+            interactionSource = applyInteractions,
+            onClick = {
+                val generation = state.generation
+                ui.apply()
+                if (state.generation != generation) {
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                }
+            },
+        ) {
+            Text(stringResource(R.string.viewer_sr_apply), Modifier.pressScale(applyInteractions))
+        }
     }
 }
 
@@ -138,7 +160,14 @@ internal fun SmartLensReticle(ui: SmartLensUi, viewport: Size) {
         circle.center.y.coerceIn(insetY, viewport.height - insetY),
     )
     val showProgress = ui.showProgressOnCircle && status.isWorking()
-    val spinning = showProgress && running == null
+    val spinning = showProgress && (status == SmartLensStatus.Preparing || status == SmartLensStatus.Loading)
+    val progress = if (showProgress && !spinning) {
+        animateFloatAsState(
+            targetValue = running?.let { it.done.toFloat() / it.total } ?: 1f,
+            animationSpec = tween(140, easing = FastOutSlowInEasing),
+            label = "Lens tile progress",
+        )
+    } else null
     val startAngle = if (spinning) {
         val angle by rememberInfiniteTransition(label = "Lens loading").animateFloat(
             0f, 360f, infiniteRepeatable(tween(850, easing = LinearEasing)), label = "Lens arc",
@@ -151,7 +180,7 @@ internal fun SmartLensReticle(ui: SmartLensUi, viewport: Size) {
             drawCircle(Color.Black.copy(alpha = 0.6f), circle.radius, circle.center, style = Stroke(4.dp.toPx()))
             drawCircle(color.copy(alpha = 0.75f), circle.radius, circle.center, style = stroke)
             if (showProgress) {
-                val sweep = running?.let { 360f * it.done / it.total } ?: 64f
+                val sweep = progress?.let { 360f * it.value.coerceIn(0f, 1f) } ?: 64f
                 drawArc(
                     Color(0xFFB2D8FF), startAngle - 90f, sweep, false,
                     circle.center - Offset(circle.radius, circle.radius),

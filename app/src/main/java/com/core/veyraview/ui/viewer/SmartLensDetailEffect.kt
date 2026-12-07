@@ -5,6 +5,7 @@ import android.graphics.RuntimeShader
 import android.graphics.Shader
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -12,6 +13,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import kotlin.math.roundToInt
+
+internal val SmartLensReveal = tween<Float>(180, easing = FastOutSlowInEasing)
 
 @Composable
 @RequiresApi(33)
@@ -23,7 +26,7 @@ internal fun smartLensVideoOrPhotoEffect(
 ): RenderEffect? {
     if (result?.detailOnly != true || width <= 0 || height <= 0) return adjustment
     val fade = remember(result) { Animatable(0f) }
-    LaunchedEffect(fade) { fade.animateTo(1f, tween(140)) }
+    LaunchedEffect(fade) { fade.animateTo(1f, SmartLensReveal) }
     val shader = remember(result) {
         RuntimeShader(DetailShader).apply {
             setInputBuffer("detail", BitmapShader(result.bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {

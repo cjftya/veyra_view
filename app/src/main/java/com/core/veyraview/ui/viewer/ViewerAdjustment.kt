@@ -8,9 +8,11 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.collection.LruCache
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import com.core.veyraview.data.FolderCover
 
 internal data class ViewerAdjustments(
     val brightness: Float = 0f,
@@ -51,9 +54,11 @@ internal class ViewerAdjustmentState {
         strength = 1f
     }
 
-    fun effective(auto: EnhancementResult?): ViewerAdjustment =
-        if (original) ViewerAdjustment(ViewerAdjustments.Original)
-        else ViewerAdjustment(manual, auto.takeIf { automatic && strength > 0f }, strength)
+    fun effective(auto: EnhancementResult?, autoStrength: Float = if (automatic) strength else 0f): ViewerAdjustment {
+        if (original) return ViewerAdjustment(ViewerAdjustments.Original)
+        return if (auto != null && autoStrength > 0f) ViewerAdjustment(manual, auto, autoStrength)
+        else ViewerAdjustment(manual, strength = strength)
+    }
 }
 
 internal data class ViewerAdjustment(
@@ -61,6 +66,28 @@ internal data class ViewerAdjustment(
     val auto: EnhancementResult? = null,
     val strength: Float = 1f,
 )
+
+@Composable
+internal fun ViewerAdjustmentState.rememberDisplayedAdjustment(
+    cover: FolderCover,
+    result: EnhancementResult?,
+): ViewerAdjustment {
+    val target = result.takeIf { automatic }
+    val opacity = remember(cover) { Animatable(0f) }
+    var displayed by remember(cover) { mutableStateOf<EnhancementResult?>(null) }
+    var lastStrength by remember(cover) { mutableFloatStateOf(strength) }
+    val displayedStrength = if (target == null) lastStrength else strength
+    SideEffect { if (target != null) lastStrength = displayedStrength }
+    LaunchedEffect(opacity, target) {
+        if (target != null) displayed = target
+        val targetOpacity = if (target == null) 0f else 1f
+        if (opacity.value != targetOpacity) {
+            opacity.animateTo(targetOpacity, tween(200, easing = FastOutSlowInEasing))
+        }
+        if (target == null) displayed = null
+    }
+    return effective(displayed, displayedStrength * opacity.value)
+}
 
 @Composable
 internal fun rememberViewerAdjustmentEffect(

@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +34,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -50,6 +50,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -59,6 +61,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.core.veyraview.R
+import com.core.veyraview.ui.MotionIconButton
+import com.core.veyraview.ui.pressScale
 import java.text.NumberFormat
 import kotlin.math.roundToInt
 
@@ -73,7 +77,7 @@ private val AdjustmentTrack = Color(0xFF827B91)
 @Composable
 internal fun ViewerAdjustButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val label = stringResource(R.string.viewer_adjust)
-    IconButton(onClick, modifier.semantics { contentDescription = label }) {
+    MotionIconButton(onClick, modifier.semantics { contentDescription = label }) {
         Image(painterResource(R.drawable.ic_viewer_adjust), contentDescription = null, Modifier.size(24.dp))
     }
 }
@@ -132,6 +136,7 @@ internal fun ViewerAdjustmentPanel(
         else -> null
     }
     val closeLabel = stringResource(R.string.viewer_adjust_close)
+    val haptics = LocalHapticFeedback.current
     Surface(
         modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
@@ -146,7 +151,10 @@ internal fun ViewerAdjustmentPanel(
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                AdjustmentChip(R.string.viewer_adjust_auto, state.automatic) { state.automatic = !state.automatic }
+                AdjustmentChip(R.string.viewer_adjust_auto, state.automatic) {
+                    state.automatic = !state.automatic
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                }
                 AdjustmentOptionsMenu(state, video, sdr, onSelectControl = { control = it })
                 Row(
                     Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup(),
@@ -173,7 +181,7 @@ internal fun ViewerAdjustmentPanel(
                         }
                     }
                 }
-                IconButton(onClose, Modifier.semantics { contentDescription = closeLabel }) {
+                MotionIconButton(onClose, Modifier.semantics { contentDescription = closeLabel }) {
                     Image(painterResource(R.drawable.ic_viewer_adjust_close), null, Modifier.size(20.dp))
                 }
             }
@@ -207,7 +215,7 @@ private fun AdjustmentOptionsMenu(
         showAlgorithms = false
     }
     Box {
-        IconButton(
+        MotionIconButton(
             onClick = { expanded = true },
             modifier = Modifier.semantics { contentDescription = label },
         ) {
@@ -286,10 +294,12 @@ private fun AdjustmentOptionsMenu(
 
 @Composable
 private fun AdjustmentChip(@StringRes label: Int, selected: Boolean, onClick: () -> Unit) {
+    val interactions = remember { MutableInteractionSource() }
     FilterChip(
         selected = selected,
         onClick = onClick,
-        label = { Text(stringResource(label), color = AdjustmentText, maxLines = 1) },
+        interactionSource = interactions,
+        label = { Text(stringResource(label), Modifier.pressScale(interactions), color = AdjustmentText, maxLines = 1) },
         shape = CircleShape,
         border = BorderStroke(1.dp, if (selected) AdjustmentAccent else AdjustmentTrack),
         colors = FilterChipDefaults.filterChipColors(

@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -22,6 +21,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import com.core.veyraview.R
 import com.core.veyraview.data.MotionPhotoVideo
+import com.core.veyraview.ui.MotionIconButton
 
 @UnstableApi
 internal class MotionPhotoDataSource(
@@ -63,7 +63,7 @@ internal class MotionPhotoDataSource(
 @Composable
 internal fun MotionPhotoButton(playing: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val label = stringResource(if (playing) R.string.viewer_motion_stop else R.string.viewer_motion_play)
-    IconButton(
+    MotionIconButton(
         onClick = onClick,
         modifier = modifier.size(48.dp).viewerControlBackground().semantics { contentDescription = label },
     ) {

@@ -52,7 +52,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
-private const val FolderTransitionMillis = 360
+private const val FolderTransitionMillis = 300
 private val FolderTransitionEasing = CubicBezierEasing(0.55f, 0f, 0.18f, 1f)
 
 private data class OpenAlbum(val folder: MediaFolder, val session: AlbumSession)

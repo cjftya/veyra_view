@@ -11,12 +11,22 @@ import com.core.veyraview.ui.viewer.viewerDecodeSize
 import com.core.veyraview.ui.viewer.viewerEntryFrame
 import com.core.veyraview.ui.viewer.viewerThumbnailTransform
 import com.core.veyraview.ui.viewer.viewerFit
+import com.core.veyraview.ui.viewer.viewerSwipeScale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ViewerGeometryTest {
     private val viewport = Size(400f, 300f)
+
+    @Test
+    fun swipeDepthIsSymmetricAndSettlesAtFullSize() {
+        assertEquals(1f, viewerSwipeScale(0f), 0f)
+        assertEquals(viewerSwipeScale(0.5f), viewerSwipeScale(-0.5f), 0f)
+        assertTrue(viewerSwipeScale(0.25f) > viewerSwipeScale(0.75f))
+        assertEquals(0.982f, viewerSwipeScale(1f), 0.00001f)
+        assertEquals(viewerSwipeScale(1f), viewerSwipeScale(-2f), 0f)
+    }
 
     @Test
     fun doubleTapKeepsTheTappedPointInPlaceAndResetClearsPan() {

@@ -6,7 +6,6 @@ import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
 import android.graphics.Shader
 import androidx.annotation.RequiresApi
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -77,7 +76,7 @@ internal fun SmartLensOverlay(result: SmartLensResult, adjustment: ViewerAdjustm
         renderer.paint(adjustment ?: ViewerAdjustment(ViewerAdjustments.Original), region)
     }
     val opacity = remember(bitmap) { androidx.compose.animation.core.Animatable(0f) }
-    androidx.compose.runtime.LaunchedEffect(bitmap) { opacity.animateTo(1f, tween(140)) }
+    androidx.compose.runtime.LaunchedEffect(bitmap) { opacity.animateTo(1f, SmartLensReveal) }
     Canvas(Modifier.fillMaxSize()) {
         drawIntoCanvas {
             val canvas = it.nativeCanvas

@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 internal const val ViewerBaseScale = 1f
@@ -77,4 +78,10 @@ internal fun viewerFit(viewport: Size, aspectRatio: Float): Size {
 internal fun viewerDecodeSize(width: Int, height: Int, pixelBudget: Long): IntSize {
     val factor = minOf(1.0, 8192.0 / maxOf(width, height), sqrt(pixelBudget.toDouble() / (width.toLong() * height)))
     return IntSize((width * factor).toInt().coerceAtLeast(1), (height * factor).toInt().coerceAtLeast(1))
+}
+
+internal fun viewerSwipeScale(pageOffset: Float): Float {
+    val distance = abs(pageOffset).coerceAtMost(1f)
+    val eased = distance * distance * (3f - 2f * distance)
+    return 1f - 0.018f * eased
 }

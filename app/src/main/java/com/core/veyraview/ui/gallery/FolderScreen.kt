@@ -35,7 +35,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -74,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import com.core.veyraview.R
 import com.core.veyraview.data.MediaAccess
 import com.core.veyraview.data.MediaFolder
+import com.core.veyraview.ui.MotionIconButton
 import com.core.veyraview.ui.rememberMediaThumbnail
 
 private val CardBackground = Color(0xFF242427)
@@ -345,7 +345,7 @@ private fun FolderToolbar(
             colorFilter = ToolbarLogoMonochrome,
         )
         Box {
-            IconButton(
+            MotionIconButton(
                 onClick = { menuOpen = true },
                 modifier = Modifier.semantics { contentDescription = optionsLabel },
             ) {

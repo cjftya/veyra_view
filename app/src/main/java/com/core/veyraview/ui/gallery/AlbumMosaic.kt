@@ -40,7 +40,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -87,6 +86,7 @@ import com.core.veyraview.data.AlbumMedia
 import com.core.veyraview.data.AlbumPageSize
 import com.core.veyraview.data.MediaFolder
 import com.core.veyraview.data.MediaRecency
+import com.core.veyraview.ui.MotionIconButton
 import com.core.veyraview.ui.rememberAlbumThumbnail
 import com.core.veyraview.ui.viewer.ViewerEntryBounds
 import kotlin.math.abs
@@ -551,7 +551,7 @@ internal fun AlbumToolbar(title: String, position: String, onBack: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = backLabel }) {
+        MotionIconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = backLabel }) {
             Canvas(Modifier.size(24.dp)) {
                 val start = size.width * 0.17f
                 val end = size.width * 0.83f
@@ -594,16 +594,30 @@ private fun AlbumCard(
     val decoded = rememberAlbumThumbnail(media.cover, size, if (fastScrolling) FastScrollThumbnailDelayMillis else 0L)
     RegisterGalleryThumbnail(ambient, rank, media.cover, decoded?.bitmap)
     val thumbnail = if (usePreviewFirst) preview ?: decoded?.bitmap else decoded?.bitmap ?: preview
+    val reveal = if (preview != null) {
+        animateFloatAsState(
+            targetValue = if (thumbnail !== preview) 1f else 0f,
+            animationSpec = tween(120),
+            label = "Album cover handoff",
+        )
+    } else null
+    val showPreview by remember(reveal) { derivedStateOf { reveal != null && reveal.value < 1f } }
     val card = modifier.clip(AlbumCardShape).background(Color(0xFF222225)).onGloballyPositioned {
         coordinates = it
         onPositioned(it)
     }
     Box(if (onOpen == null) card else card.clickable { onOpen(thumbnail, coordinates.entryBounds()) }) {
+        if (preview != null && thumbnail !== preview && showPreview) {
+            Image(preview.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
         if (thumbnail != null) {
+            val imageModifier = Modifier.fillMaxSize()
             Image(
                 thumbnail.asImageBitmap(),
                 contentDescription = media.name,
-                modifier = Modifier.fillMaxSize(),
+                modifier = if (reveal != null && thumbnail !== preview && showPreview) {
+                    imageModifier.graphicsLayer { alpha = reveal.value }
+                } else imageModifier,
                 contentScale = ContentScale.Crop,
             )
         }
