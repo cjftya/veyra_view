@@ -45,7 +45,7 @@ class SmartLensPipelineTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
-    fun movingTheLensAndApplyingAgainKeepsTheLastCompletedResult() {
+    fun movingOrResizingTheLensCancelsWorkAndKeepsTheLastCompletedResult() {
         val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         try {
             val control = SmartLensControl()
@@ -56,16 +56,22 @@ class SmartLensPipelineTest {
             control.selectMode(SmartLensMode.Ultra)
             control.apply(first)
             val firstGeneration = control.generation
-            control.move(Offset(20f, 20f), Size(100f, 100f))
-            control.resize(0.3f)
-            assertEquals(first, control.request)
             assertTrue(control.publish(firstGeneration, first, firstResult))
+            control.move(Offset(20f, 20f), Size(100f, 100f))
+            assertEquals(first to firstResult, control.result)
 
             control.apply(next)
+            val movedGeneration = control.generation
+            control.move(Offset(10f, 10f), Size(100f, 100f))
+            assertNull(control.request)
+            assertFalse(control.publish(movedGeneration, next, nextResult))
             assertEquals(first to firstResult, control.result)
-            val interrupted = control.generation
-            control.cancel()
-            assertFalse(control.publish(interrupted, next, nextResult))
+
+            control.apply(next)
+            val resizedGeneration = control.generation
+            control.resize(0.3f)
+            assertNull(control.request)
+            assertFalse(control.publish(resizedGeneration, next, nextResult))
             assertEquals(first to firstResult, control.result)
 
             control.apply(next)

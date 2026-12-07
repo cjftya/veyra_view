@@ -93,7 +93,7 @@ internal fun smartLensPlan(
 }
 
 internal fun smartLensMemoryAllows(lowRam: Boolean, lowMemory: Boolean, available: Long, threshold: Long): Boolean =
-    !lowRam && !lowMemory && available - threshold >= 256L * 1024 * 1024
+    !lowRam && !lowMemory && available - threshold >= SmartLensMinMemoryHeadroom
 
 internal fun stableSmartLensVideo(
     userPaused: Boolean, ready: Boolean, rendered: Boolean, playing: Boolean, colorKnown: Boolean,

@@ -74,6 +74,7 @@ internal class SmartLensControl {
     fun resize(value: Float) {
         val next = value.coerceIn(SmartLensRadiusRange)
         if (next == radius) return
+        if (status.isWorking()) cancel()
         radius = next
     }
 
@@ -83,6 +84,7 @@ internal class SmartLensControl {
             (center.y + delta.y / viewport.height).coerceIn(0f, 1f),
         )
         if (next == center) return
+        if (status.isWorking()) cancel()
         center = next
     }
 
@@ -264,7 +266,7 @@ internal fun rememberSmartLens(
     val viewportScope = control.scope == SmartLensScope.Viewport
     val requestedArea = if (viewportScope) area else request?.area
     val target = requestedArea?.takeIf { canRun && request != null && request.frame == frame }
-    val waitForTransform = viewportScope && transforming
+    val waitForTransform = transforming
     val currentTarget by rememberUpdatedState(target)
     val currentCanRun by rememberUpdatedState(canRun)
     val currentWaitForTransform by rememberUpdatedState(waitForTransform)
@@ -276,6 +278,7 @@ internal fun rememberSmartLens(
         ) control.clear()
     }
     LaunchedEffect(generation, target, waitForTransform, frame, model, detailOnly, animationPaused, video) {
+        if (!viewportScope && waitForTransform && request != null && control.status.isWorking()) control.cancel()
         if (target == null || model == null || waitForTransform) return@LaunchedEffect
         control.update(generation, SmartLensStatus.Preparing)
         val work = currentCoroutineContext()[Job]
@@ -344,7 +347,7 @@ internal fun rememberSmartLens(
         control, models.keys, availability, area, reticle, visible?.second,
         selectionApplied = visible != null && visible.first.area == area,
         showProgressOnCircle = reticle != null && target != null && target == area,
-        apply = { if (canRun && area != null) control.apply(SmartLensApplication(area, frame)) },
+        apply = { if (canRun && area != null && (!transforming || viewportScope)) control.apply(SmartLensApplication(area, frame)) },
     )
 }
 
