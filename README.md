@@ -8,9 +8,9 @@
 
 ## APK 다운로드
 
-[**Veyra View 테스트 APK 다운로드**](https://github.com/cjftya/veyra_view/releases/download/v1.0.1-startup-test/VeyraView_v1.0.1_Test.apk)
+[**Veyra View 앰비언트 패럴랙스 APK 다운로드**](https://github.com/cjftya/veyra_view/releases/download/v1.0.1-startup-test/Veyra_View_Ambient_Parallax_Debug.apk)
 
-v1.0에서 앱을 열자마자 종료되는 문제를 수정한 테스트판이에요. 기존 Veyra View와 함께 설치할 수 있어요. 두 앱 모두 **Veyra View**로 표시되므로, 설치 화면에서 **열기**를 누르면 테스트판을 바로 실행할 수 있어요.
+폴더 목록과 앨범에서 보이는 썸네일의 색에 따라 배경이 부드럽게 바뀌는 기능을 확인할 수 있는 디버그 APK예요.
 
 소스에서 빌드하려면 [빌드 및 실행](#빌드-및-실행)을 참고하세요.
 
