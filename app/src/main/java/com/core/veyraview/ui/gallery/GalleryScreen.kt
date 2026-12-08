@@ -86,6 +86,7 @@ private val OpenFolderSaver = listSaver<MediaFolder?, Any>(
 internal fun GalleryScreen(
     refreshToken: Int,
     access: MediaAccess,
+    photoLocationAllowed: Boolean,
     onRequestAccess: () -> Unit,
     onOpenSettings: () -> Unit,
     onRetry: () -> Unit,
@@ -195,6 +196,7 @@ internal fun GalleryScreen(
                 AlbumScreen(
                     folder = album.folder,
                     loadKey = loadKey,
+                    photoLocationAllowed = photoLocationAllowed,
                     session = album.session,
                     coverPreview = coverPreview,
                     ambientCache = ambientCache,

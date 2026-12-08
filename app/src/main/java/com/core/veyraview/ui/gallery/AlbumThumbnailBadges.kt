@@ -27,8 +27,10 @@ import com.core.veyraview.data.AlbumMedia
 import com.core.veyraview.data.AlbumMediaBadge
 import com.core.veyraview.data.AlbumThumbnail
 import com.core.veyraview.data.FolderCover
+import com.core.veyraview.data.cachedMediaLocation
 import com.core.veyraview.data.canContainMotionPhoto
 import com.core.veyraview.data.readExtraAlbumBadge
+import com.core.veyraview.data.readMediaLocation
 import com.core.veyraview.ui.formatVideoTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -73,21 +75,41 @@ internal fun AlbumThumbnailBadges(
     thumbnail: AlbumThumbnail?,
     modifier: Modifier = Modifier,
     loadMetadata: Boolean = true,
+    photoLocationAllowed: Boolean,
 ) {
     val extra = rememberExtraBadge(media, thumbnail, loadMetadata)
     val primary = if (media.cover.isVideo) AlbumMediaBadge.VIDEO else
         thumbnail?.badge ?: extra?.takeIf { it == AlbumMediaBadge.MOTION_PHOTO }
     val hdr = thumbnail?.hdr == true || extra == AlbumMediaBadge.HDR
-    if (primary == null && !hdr) return
+    val context = LocalContext.current
+    val showLocation = if (thumbnail?.bitmap != null && (media.cover.isVideo || photoLocationAllowed)) {
+        key(media.cover) {
+            produceState(cachedMediaLocation(media.cover) != null, loadMetadata) {
+                if (loadMetadata && !value) {
+                    delay(150)
+                    value = readMediaLocation(context, media.cover) != null
+                }
+            }.value
+        }
+    } else false
+    if (primary == null && !hdr && !showLocation) return
 
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        val duration = thumbnail?.videoDurationMs
-        if (primary == AlbumMediaBadge.VIDEO && duration != null) {
-            VideoDurationBadge(duration)
-        } else if (primary != null) {
-            AlbumBadgeIcon(primary)
+        if (primary != null || hdr) {
+            Row(
+                modifier = if (showLocation) Modifier.weight(1f, fill = false) else Modifier,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val duration = thumbnail?.videoDurationMs
+                if (primary == AlbumMediaBadge.VIDEO && duration != null) {
+                    VideoDurationBadge(duration)
+                } else if (primary != null) {
+                    AlbumBadgeIcon(primary)
+                }
+                if (hdr) AlbumBadgeIcon(AlbumMediaBadge.HDR)
+            }
         }
-        if (hdr) AlbumBadgeIcon(AlbumMediaBadge.HDR)
+        if (showLocation) AlbumBadgeImage(R.drawable.ic_media_location, R.string.viewer_info_location)
     }
 }
 
@@ -128,6 +150,11 @@ private fun AlbumBadgeIcon(badge: AlbumMediaBadge) {
         AlbumMediaBadge.RAW -> R.drawable.ic_media_raw to R.string.album_badge_raw
         AlbumMediaBadge.HDR -> R.drawable.ic_media_hdr to R.string.album_badge_hdr
     }
+    AlbumBadgeImage(icon, label)
+}
+
+@Composable
+private fun AlbumBadgeImage(icon: Int, label: Int) {
     Image(
         painter = painterResource(icon),
         contentDescription = stringResource(label),

@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -53,6 +54,46 @@ import org.junit.runner.RunWith
 class ViewerBitmapInteractionTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun swipeDownOnMediaInfoDismissesItBeforeReturningToAlbum() {
+        val file = writePhoto(60)
+        val item = AlbumMedia(FolderCover(Uri.fromFile(file), false, MediaRecency(0, 0, 1)), file.name)
+        try {
+            var returned = false
+            compose.setContent {
+                MediaViewer(
+                    count = 1,
+                    itemAt = { item.takeIf { _ -> it == 0 } },
+                    startIndex = 0,
+                    preview = null,
+                    sourceBounds = null,
+                    onPage = { _, _, _ -> },
+                    onEntrySourceHiddenChange = {},
+                    returnTarget = null,
+                    onBack = { _, _ -> returned = true },
+                    onClosed = {},
+                )
+            }
+
+            compose.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.3f) }
+            text(R.string.viewer_info).assertExists()
+            compose.onRoot().performTouchInput { swipeDown(startY = height * 0.55f, endY = height * 0.91f) }
+            text(R.string.viewer_info).assertDoesNotExist()
+            compose.runOnIdle { assertTrue(!returned) }
+
+            compose.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.3f) }
+            text(R.string.viewer_info).assertExists()
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            text(R.string.viewer_info).assertDoesNotExist()
+            compose.runOnIdle { assertTrue(!returned) }
+
+            compose.onRoot().performTouchInput { swipeDown(startY = height * 0.3f, endY = height * 0.7f) }
+            compose.runOnIdle { assertTrue(returned) }
+        } finally {
+            file.delete()
+        }
+    }
 
     @Test
     fun adjustmentAndOriginalPreviewSurviveHandoffZoomAndMediaChange() {

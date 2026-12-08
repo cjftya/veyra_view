@@ -43,6 +43,7 @@ import com.core.veyraview.ui.viewer.ViewerReturnTarget
 internal fun AlbumScreen(
     folder: MediaFolder,
     loadKey: AlbumLoadKey,
+    photoLocationAllowed: Boolean = false,
     session: AlbumSession,
     coverPreview: Bitmap?,
     ambientCache: GalleryPaletteCache = remember { GalleryPaletteCache() },
@@ -126,6 +127,7 @@ internal fun AlbumScreen(
                     coverPreview = coverPreview,
                     ambient = ambient,
                     entered = entered,
+                    photoLocationAllowed = photoLocationAllowed,
                     active = active && !viewerOpen,
                     initialRank = entryRank,
                     initialOffset = entryOffset,
@@ -155,6 +157,7 @@ internal fun AlbumScreen(
                         startIndex = (restoreRank ?: viewerRank).coerceIn(0, count - 1),
                         preview = viewerPreview,
                         sourceBounds = viewerSourceBounds,
+                        photoLocationAllowed = photoLocationAllowed,
                         onPage = { rank, direction, uri ->
                             viewerRank = rank
                             viewerUri = uri

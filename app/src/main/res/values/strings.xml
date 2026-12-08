@@ -27,6 +27,15 @@
     <string name="album_badge_motion_photo">Motion photo</string>
     <string name="album_badge_raw">RAW image</string>
     <string name="album_badge_hdr">HDR media</string>
+    <string name="viewer_info">Media info</string>
+    <string name="viewer_info_captured">Captured</string>
+    <string name="viewer_info_modified">Last modified</string>
+    <string name="viewer_info_file">Media file</string>
+    <string name="viewer_info_location">Capture location</string>
+    <string name="viewer_info_map_preview">Map preview</string>
+    <string name="viewer_info_open_map">Open in maps</string>
+    <string name="viewer_info_map_unavailable">Map unavailable</string>
+    <string name="viewer_info_exposure">%1$s s</string>
     <string name="viewer_back">Back to album</string>
     <string name="viewer_play">Play video</string>
     <string name="viewer_pause">Pause video</string>

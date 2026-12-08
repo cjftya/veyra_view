@@ -35,15 +35,15 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -62,6 +62,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -88,10 +89,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -158,6 +161,7 @@ internal fun MediaViewer(
     returnTarget: ViewerReturnTarget?,
     onBack: (Int, String?) -> Unit,
     onClosed: () -> Unit,
+    photoLocationAllowed: Boolean = false,
 ) {
     val pager = rememberPagerState(initialPage = startIndex) { count }
     val openedAt = remember { startIndex }
@@ -182,11 +186,27 @@ internal fun MediaViewer(
     val adjustments = remember { ViewerAdjustmentState() }
     var adjustmentOpen by remember { mutableStateOf(false) }
     val adjustmentAvailable = Build.VERSION.SDK_INT >= 33 && LocalView.current.isHardwareAccelerated
+    val infoScope = rememberCoroutineScope()
+    var infoProgress by remember { mutableFloatStateOf(0f) }
+    var infoEngaged by remember { mutableStateOf(false) }
+    var infoAnimation by remember { mutableStateOf<Job?>(null) }
+    fun settleInfo(open: Boolean) {
+        infoAnimation?.cancel()
+        infoEngaged = true
+        infoAnimation = infoScope.launch {
+            animate(infoProgress, if (open) 1f else 0f, animationSpec = tween(250, easing = FastOutSlowInEasing)) { value, _ ->
+                infoProgress = value
+            }
+            infoEngaged = open
+        }
+    }
     var closingUri by remember { mutableStateOf<String?>(null) }
     var closingRank by remember { mutableStateOf<Int?>(null) }
     var closing by remember { mutableStateOf(false) }
     val close = {
-        if (adjustmentOpen) {
+        if (infoEngaged || infoProgress > 0f) {
+            settleInfo(false)
+        } else if (adjustmentOpen) {
             adjustmentOpen = false
         } else if (!closing) {
             val rank = pager.currentPage
@@ -204,11 +224,13 @@ internal fun MediaViewer(
     var rootOrigin by remember { mutableStateOf<Offset?>(null) }
     val entry = remember { Animatable(if (sourceBounds != null && preview != null) 0f else 1f) }
     val entering by remember { derivedStateOf { entry.value < 1f } }
-    val canSwipeMedia = !entering && !closing && !adjustmentOpen && !gesture.transform.isZoomed &&
+    val canSwipeMedia = !infoEngaged && !entering && !closing && !adjustmentOpen && !gesture.transform.isZoomed &&
         !gesture.transforming && gesture.zoomTarget == null
     val onEntryVisibilityChanged by rememberUpdatedState(onEntrySourceHiddenChange)
     val showControls = (controlsVisible || adjustmentOpen) && !entering && !closing
-    ViewerSystemBars(navigationVisible = showControls)
+    ViewerSystemBars(navigationVisible = showControls || infoEngaged)
+    val latestSettleInfo by rememberUpdatedState<(Boolean) -> Unit> { settleInfo(it) }
+    val currentMedia by remember(pager) { derivedStateOf { latestItemAt(pager.settledPage) } }
 
     val exit = remember { Animatable(0f) }
     val onExitFinished by rememberUpdatedState(onClosed)
@@ -234,11 +256,13 @@ internal fun MediaViewer(
             }
         }
     }
-    Box(
-        Modifier.fillMaxSize()
+    BoxWithConstraints(
+        Modifier.fillMaxSize().clipToBounds()
             .onGloballyPositioned { rootOrigin = it.positionInRoot() }
             .drawBehind { drawRect(GalleryBackground, alpha = entry.value * (1f - exit.value)) },
     ) {
+        val panelHeight = maxHeight * 0.74f
+        val panelHeightPx = with(LocalDensity.current) { panelHeight.toPx().coerceAtLeast(1f) }
         HorizontalPager(
             state = pager,
             modifier = Modifier.fillMaxSize(),
@@ -247,52 +271,7 @@ internal fun MediaViewer(
             userScrollEnabled = canSwipeMedia,
         ) { page ->
             val active = page == pager.settledPage
-            val canSwipeToClose = active && canSwipeMedia && !pager.isScrollInProgress
-            val pageModifier = Modifier.pointerInput(canSwipeToClose) {
-                if (!canSwipeToClose) return@pointerInput
-                val closeDistance = 96.dp.toPx()
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    var draggingDown = false
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.singleOrNull() ?: break
-                        if (change.id != down.id || change.isConsumed) break
-                        val displacement = change.position - down.position
-                        if (!change.pressed) {
-                            if (draggingDown) {
-                                change.consume()
-                                if (displacement.y >= closeDistance && displacement.y > abs(displacement.x)) {
-                                    currentClose()
-                                }
-                            }
-                            break
-                        }
-                        if (!draggingDown) {
-                            if (maxOf(abs(displacement.x), abs(displacement.y)) <= viewConfiguration.touchSlop) continue
-                            if (displacement.y <= abs(displacement.x)) break
-                            draggingDown = true
-                        }
-                        if (change.positionChanged()) change.consume()
-                    }
-                }
-            }
-            val loaded by remember(page) { derivedStateOf { latestItemAt(page) } }
-            val item = loaded
-            if (item == null) {
-                Box(pageModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color.White)
-                }
-            } else key(item.cover.uri) {
-                ViewerPage(
-                    item = item,
-                    modifier = pageModifier,
-                    preview = preview.takeIf { page == openedAt },
-                    active = active,
-                    canTransform = active && !entering && !closing && !adjustmentOpen && !pager.isScrollInProgress,
-                    gesture = gesture,
-                    entering = entering,
-                    exitBounds = if (closing && item.cover.uri.toString() == closingUri) {
+            val loaded by remember(page) { derivedSta…1051 tokens truncated…                 exitBounds = if (closing && item.cover.uri.toString() == closingUri) {
                         rootOrigin?.let { returnTarget?.bounds?.translate(-it) }
                     } else null,
                     exitProgress = { exit.value },
@@ -301,7 +280,7 @@ internal fun MediaViewer(
                             viewerSwipeScale(pager.getOffsetDistanceInPages(page))
                         } else 1f
                     },
-                    showOverlays = !entering && !closing,
+                    showOverlays = !entering && !closing && !infoEngaged,
                     controlsVisible = controlsVisible,
                     adjustments = adjustments,
                     adjustmentOpen = adjustmentOpen,
@@ -319,8 +298,38 @@ internal fun MediaViewer(
         if (entering && origin != null && preview != null && sourceBounds != null) {
             ViewerEntryImage(preview, sourceBounds.relativeTo(origin)) { entry.value }
         }
-        if (showControls) {
-            ViewerToolbar(pager.currentPage + 1, count, close, Modifier.align(Alignment.TopCenter))
+        if (showControls && !infoEngaged && infoProgress == 0f) {
+            ViewerToolbar(
+                pager.currentPage + 1,
+                count,
+                close,
+                onInfo = if (currentMedia != null && !adjustmentOpen && !pager.isScrollInProgress) {
+                    {
+                        gesture.cancelZoom()
+                        settleInfo(true)
+                    }
+                } else null,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        }
+        val infoMedia = currentMedia
+        if (infoMedia != null && (infoProgress > 0f || infoEngaged)) {
+            val dismissSpeed = with(LocalDensity.current) { 700.dp.toPx() }
+            ViewerMediaInfo(
+                media = infoMedia,
+                photoLocationAllowed = photoLocationAllowed,
+                readyForMapPreview = infoProgress == 1f,
+                adjustments = adjustments,
+                onDrag = { distance ->
+                    infoAnimation?.cancel()
+                    infoProgress = (infoProgress - distance / panelHeightPx).coerceIn(0f, 1f)
+                },
+                onDragStopped = { speed -> settleInfo(speed < -dismissSpeed || (speed < dismissSpeed && infoProgress > 0.72f)) },
+                onDismiss = { settleInfo(false) },
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .fillMaxWidth().height(panelHeight)
+                    .offset { IntOffset(0, ((1f - infoProgress) * panelHeightPx).roundToInt()) },
+            )
         }
     }
 }
@@ -779,19 +788,17 @@ internal fun Modifier.viewerControlBackground(): Modifier =
     background(Color.Black.copy(alpha = 0.65f), CircleShape)
 
 @Composable
-private fun ViewerToolbar(position: Int, count: Int, onBack: () -> Unit, modifier: Modifier) {
+private fun ViewerToolbar(position: Int, count: Int, onBack: () -> Unit, onInfo: (() -> Unit)?, modifier: Modifier) {
     val label = stringResource(R.string.viewer_back)
     val controlHeight = 36.dp
-    Row(
+    Box(
         modifier.fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .padding(start = 8.dp, top = 8.dp, end = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
     ) {
         MotionIconButton(
             onClick = onBack,
-            modifier = Modifier.size(48.dp)
+            modifier = Modifier.align(Alignment.CenterStart).size(48.dp)
                 .semantics { contentDescription = label },
         ) {
             Box(Modifier.size(controlHeight).viewerControlBackground(), contentAlignment = Alignment.Center) {
@@ -809,10 +816,33 @@ private fun ViewerToolbar(position: Int, count: Int, onBack: () -> Unit, modifie
             }
         }
         Box(
-            Modifier.heightIn(min = controlHeight).viewerControlBackground().padding(horizontal = 12.dp, vertical = 4.dp),
+            Modifier.align(Alignment.Center).heightIn(min = controlHeight).viewerControlBackground().padding(horizontal = 12.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(stringResource(R.string.album_position, position, count), color = Color.White)
+        }
+        if (onInfo != null) {
+            val infoLabel = stringResource(R.string.viewer_info)
+            MotionIconButton(
+                onClick = onInfo,
+                modifier = Modifier.align(Alignment.CenterEnd).size(48.dp)
+                    .semantics { contentDescription = infoLabel },
+            ) {
+                Box(Modifier.size(controlHeight).viewerControlBackground(), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.size(24.dp)) {
+                        val stroke = 1.5.dp.toPx()
+                        drawCircle(Color.White, radius = 8.dp.toPx(), style = Stroke(stroke))
+                        drawCircle(Color.White, radius = 1.dp.toPx(), center = center.copy(y = center.y - 3.dp.toPx()))
+                        drawLine(
+                            Color.White,
+                            start = center.copy(y = center.y),
+                            end = center.copy(y = center.y + 4.dp.toPx()),
+                            strokeWidth = stroke,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                }
+            }
         }
     }
 }
