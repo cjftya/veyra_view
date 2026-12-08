@@ -56,7 +56,7 @@ class ViewerBitmapInteractionTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun swipeUpOpensMediaInfoAndBackClosesItBeforeReturningToAlbum() {
+    fun swipeDownOnMediaInfoDismissesItBeforeReturningToAlbum() {
         val file = writePhoto(60)
         val item = AlbumMedia(FolderCover(Uri.fromFile(file), false, MediaRecency(0, 0, 1)), file.name)
         try {
@@ -75,6 +75,12 @@ class ViewerBitmapInteractionTest {
                     onClosed = {},
                 )
             }
+
+            compose.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.3f) }
+            text(R.string.viewer_info).assertExists()
+            compose.onRoot().performTouchInput { swipeDown(startY = height * 0.55f, endY = height * 0.91f) }
+            text(R.string.viewer_info).assertDoesNotExist()
+            compose.runOnIdle { assertTrue(!returned) }
 
             compose.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.3f) }
             text(R.string.viewer_info).assertExists()

@@ -28,13 +28,11 @@
     <string name="album_badge_raw">RAW image</string>
     <string name="album_badge_hdr">HDR media</string>
     <string name="viewer_info">Media info</string>
-    <string name="viewer_info_close">Close</string>
     <string name="viewer_info_captured">Captured</string>
     <string name="viewer_info_modified">Last modified</string>
     <string name="viewer_info_file">Media file</string>
     <string name="viewer_info_location">Capture location</string>
-    <string name="viewer_info_allow_location">Allow access to photo locations</string>
-    <string name="viewer_info_map_preview">Load map preview</string>
+    <string name="viewer_info_map_preview">Map preview</string>
     <string name="viewer_info_open_map">Open in maps</string>
     <string name="viewer_info_map_unavailable">Map unavailable</string>
     <string name="viewer_info_exposure">%1$s s</string>

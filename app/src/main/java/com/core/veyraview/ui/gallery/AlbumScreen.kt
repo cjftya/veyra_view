@@ -1,10 +1,6 @@
 package com.core.veyraview.ui.gallery
 
-import android.Manifest
 import android.graphics.Bitmap
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +17,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -35,16 +30,10 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.findViewTreeLifecycleOwner
 import com.core.veyraview.R
 import com.core.veyraview.data.MediaFolder
-import com.core.veyraview.data.canReadPhotoLocation
 import com.core.veyraview.ui.viewer.MediaViewer
 import com.core.veyraview.ui.viewer.ViewerEntryBounds
 import com.core.veyraview.ui.viewer.ViewerReturnTarget
@@ -54,6 +43,7 @@ import com.core.veyraview.ui.viewer.ViewerReturnTarget
 internal fun AlbumScreen(
     folder: MediaFolder,
     loadKey: AlbumLoadKey,
+    photoLocationAllowed: Boolean = false,
     session: AlbumSession,
     coverPreview: Bitmap?,
     ambientCache: GalleryPaletteCache = remember { GalleryPaletteCache() },
@@ -62,19 +52,6 @@ internal fun AlbumScreen(
     sharedCard: @Composable (String, Modifier) -> Modifier,
     onBack: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val lifecycle = LocalView.current.findViewTreeLifecycleOwner()?.lifecycle
-    var photoLocationAllowed by remember(context) { mutableStateOf(canReadPhotoLocation(context)) }
-    val requestPhotoLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        photoLocationAllowed = canReadPhotoLocation(context)
-    }
-    DisposableEffect(context, lifecycle) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) photoLocationAllowed = canReadPhotoLocation(context)
-        }
-        lifecycle?.addObserver(observer)
-        onDispose { lifecycle?.removeObserver(observer) }
-    }
     val ambient = remember(folder.id, ambientCache) { GalleryAmbientController(ambientCache) }
     var retry by rememberSaveable(folder.id) { mutableIntStateOf(0) }
     var albumRank by rememberSaveable(folder.id) { mutableIntStateOf(0) }
@@ -181,11 +158,6 @@ internal fun AlbumScreen(
                         preview = viewerPreview,
                         sourceBounds = viewerSourceBounds,
                         photoLocationAllowed = photoLocationAllowed,
-                        onRequestPhotoLocation = {
-                            if (Build.VERSION.SDK_INT >= 29) {
-                                requestPhotoLocation.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
-                            }
-                        },
                         onPage = { rank, direction, uri ->
                             viewerRank = rank
                             viewerUri = uri

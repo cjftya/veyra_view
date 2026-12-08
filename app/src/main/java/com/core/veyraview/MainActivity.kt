@@ -1,5 +1,6 @@
 package com.core.veyraview
 
+import android.Manifest
 import android.content.Intent
 import android.database.ContentObserver
 import android.graphics.Color
@@ -17,15 +18,19 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import com.core.veyraview.data.MediaAccess
+import com.core.veyraview.data.canReadPhotoLocation
 import com.core.veyraview.data.mediaAccess
 import com.core.veyraview.data.mediaPermissions
 import com.core.veyraview.ui.gallery.GalleryScreen
 import com.core.veyraview.ui.settings.AppSettingsActivity
 import com.core.veyraview.ui.theme.VeyraViewTheme
 
+private const val PhotoLocationRequested = "photo_location_requested"
+
 class MainActivity : ComponentActivity() {
     private val refresh = mutableIntStateOf(0)
     private val access = mutableStateOf(MediaAccess(photos = false, videos = false, selected = false))
+    private val photoLocationAllowed = mutableStateOf(false)
     private var resumed = false
     private var pendingMediaRefresh = false
     private val mediaHandler = Handler(Looper.getMainLooper())
@@ -46,6 +51,10 @@ class MainActivity : ComponentActivity() {
     ) {
         updateMediaAccess()
         refreshNow()
+        if (resumed) requestPhotoLocationIfNeeded()
+    }
+    private val requestPhotoLocation = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        photoLocationAllowed.value = canReadPhotoLocation(this)
     }
     private val openSettings = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val accessChanged = updateMediaAccess()
@@ -55,6 +64,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         access.value = mediaAccess(this)
+        photoLocationAllowed.value = canReadPhotoLocation(this)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -68,6 +78,7 @@ class MainActivity : ComponentActivity() {
                 GalleryScreen(
                     refreshToken = refresh.intValue,
                     access = access.value,
+                    photoLocationAllowed = photoLocationAllowed.value,
                     onRequestAccess = { requestPermissions.launch(mediaPermissions()) },
                     onOpenSettings = { openSettings.launch(Intent(this, AppSettingsActivity::class.java)) },
                     onRetry = ::refreshNow,
@@ -80,6 +91,21 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         resumed = true
         if (updateMediaAccess() || pendingMediaRefresh) refreshNow()
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        requestPhotoLocationIfNeeded()
+    }
+
+    private fun requestPhotoLocationIfNeeded() {
+        if (Build.VERSION.SDK_INT < 29 || photoLocationAllowed.value) return
+        val media = access.value
+        if (!media.photos && !media.selected) return
+        val preferences = getPreferences(MODE_PRIVATE)
+        if (preferences.getBoolean(PhotoLocationRequested, false)) return
+        preferences.edit().putBoolean(PhotoLocationRequested, true).apply()
+        requestPhotoLocation.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
     }
 
     override fun onPause() {
@@ -101,6 +127,7 @@ class MainActivity : ComponentActivity() {
 
     private fun updateMediaAccess(): Boolean {
         val latestAccess = mediaAccess(this)
+        photoLocationAllowed.value = canReadPhotoLocation(this)
         val accessChanged = latestAccess != access.value
         access.value = latestAccess
         val volumes = when {

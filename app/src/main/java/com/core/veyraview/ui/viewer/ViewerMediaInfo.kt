@@ -34,22 +34,31 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.core.veyraview.R
 import com.core.veyraview.data.AlbumMedia
@@ -67,11 +76,11 @@ import java.util.concurrent.TimeUnit
 internal fun ViewerMediaInfo(
     media: AlbumMedia,
     photoLocationAllowed: Boolean,
-    onRequestPhotoLocation: () -> Unit,
+    readyForMapPreview: Boolean,
     adjustments: ViewerAdjustmentState,
     onDrag: (Float) -> Unit,
     onDragStopped: (Float) -> Unit,
-    onClose: () -> Unit,
+    onDismiss: () -> Unit,
     modifier: Modifier,
 ) = key(media.cover) {
     val context = LocalContext.current
@@ -90,8 +99,55 @@ internal fun ViewerMediaInfo(
         ?: TimeUnit.SECONDS.toMillis(recency.modifiedAt)
     val dateText = listOfNotNull(formatter.date(date), formatter.time(date)).joinToString(" · ")
 
+    val scroll = rememberScrollState()
+    val drag by rememberUpdatedState(onDrag)
+    val settle by rememberUpdatedState(onDragStopped)
+    val sheetScroll = remember(scroll) {
+        object : NestedScrollConnection {
+            private var draggedDown = 0f
+            private var draggedSheet = false
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || (draggedDown == 0f && scroll.canScrollBackward)) {
+                    return Offset.Zero
+                }
+                return moveSheet(available.y)
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || scroll.canScrollBackward || available.y <= 0f) {
+                    return Offset.Zero
+                }
+                return moveSheet(available.y)
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (!draggedSheet) return Velocity.Zero
+                draggedSheet = false
+                draggedDown = 0f
+                settle(available.y)
+                return Velocity(0f, available.y)
+            }
+
+            private fun moveSheet(delta: Float): Offset {
+                val movement = delta.coerceAtLeast(-draggedDown)
+                if (movement == 0f) return Offset.Zero
+                draggedSheet = true
+                draggedDown += movement
+                drag(movement)
+                return Offset(0f, movement)
+            }
+        }
+    }
+    val title = stringResource(R.string.viewer_info)
     Surface(
-        modifier = modifier,
+        modifier = modifier.semantics {
+            paneTitle = title
+            dismiss {
+                onDismiss()
+                true
+            }
+        },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         color = Color(0xFF1D1B24),
         contentColor = Color(0xFFF2EDF8),
@@ -99,25 +155,24 @@ internal fun ViewerMediaInfo(
         Column(
             Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
         ) {
-            Box(
-                Modifier.fillMaxWidth().height(28.dp)
+            Column(
+                Modifier.fillMaxWidth()
                     .draggable(
                         state = rememberDraggableState(onDrag),
                         orientation = Orientation.Vertical,
                         onDragStopped = { onDragStopped(it) },
                     ),
-                contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(36.dp, 4.dp).background(Color(0xFF8F849F), RoundedCornerShape(2.dp)))
+                Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(36.dp, 4.dp).background(Color(0xFF8F849F), RoundedCornerShape(2.dp)))
+                }
+                Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             }
             Column(
-                Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                Modifier.fillMaxWidth().weight(1f).nestedScroll(sheetScroll).verticalScroll(scroll)
+                    .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.viewer_info), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onClose) { Text(stringResource(R.string.viewer_info_close)) }
-                }
                 if (dateText.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(stringResource(if (captured) R.string.viewer_info_captured else R.string.viewer_info_modified),
@@ -125,12 +180,7 @@ internal fun ViewerMediaInfo(
                         Text(dateText, style = MaterialTheme.typography.titleMedium)
                     }
                 }
-                location?.let { ViewerLocationCard(it) }
-                if (!allowLocation) {
-                    TextButton(onClick = onRequestPhotoLocation) {
-                        Text(stringResource(R.string.viewer_info_allow_location))
-                    }
-                }
+                location?.let { ViewerLocationCard(it, readyForMapPreview) }
                 val format = media.mimeType?.substringAfter('/')?.uppercase(Locale.ROOT)
                 val summary = listOfNotNull(
                     details.dimensions?.let { (width, height) -> "$width × $height" },
@@ -174,14 +224,16 @@ internal fun ViewerMediaInfo(
 }
 
 @Composable
-private fun ViewerLocationCard(location: MediaLocation) {
+private fun ViewerLocationCard(location: MediaLocation, readyForMapPreview: Boolean) = key(location) {
     val context = LocalContext.current
     val linkHandler = LocalUriHandler.current
-    var previewAttempts by remember(location) { mutableIntStateOf(0) }
-    var loading by remember(location) { mutableStateOf(false) }
-    val map by produceState<Bitmap?>(null, location, previewAttempts) {
-        if (previewAttempts == 0) return@produceState
-        loading = true
+    var loadPreview by remember { mutableStateOf(readyForMapPreview) }
+    LaunchedEffect(readyForMapPreview) {
+        if (readyForMapPreview) loadPreview = true
+    }
+    var loading by remember { mutableStateOf(true) }
+    val map by produceState<Bitmap?>(null, loadPreview) {
+        if (!loadPreview) return@produceState
         try {
             value = loadViewerLocationMap(context, location)
         } finally {
@@ -215,32 +267,31 @@ private fun ViewerLocationCard(location: MediaLocation) {
                 Text("© OpenStreetMap contributors", style = MaterialTheme.typography.labelSmall)
             }
         } else if (loading) {
-            CircularProgressIndicator(Modifier.size(24.dp))
-        } else if (previewAttempts > 0) {
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(320f / 144f)
+                    .background(Color(0xFF211E29), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(Modifier.size(24.dp))
+            }
+        } else {
             Text(stringResource(R.string.viewer_info_map_unavailable), style = MaterialTheme.typography.bodyMedium)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (preview == null && !loading) {
-                TextButton(onClick = { previewAttempts++ }, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.viewer_info_map_preview))
-                }
-            }
-            TextButton(
-                onClick = {
+        TextButton(
+            onClick = {
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${location.coordinates}")))
+                } catch (_: ActivityNotFoundException) {
                     try {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${location.coordinates}")))
-                    } catch (_: ActivityNotFoundException) {
-                        try {
-                            linkHandler.openUri("https://www.openstreetmap.org/?mlat=${location.latitude}&mlon=${location.longitude}#map=16/${location.latitude}/${location.longitude}")
-                        } catch (_: IllegalArgumentException) {
-                            Toast.makeText(context, R.string.viewer_info_map_unavailable, Toast.LENGTH_SHORT).show()
-                        }
+                        linkHandler.openUri("https://www.openstreetmap.org/?mlat=${location.latitude}&mlon=${location.longitude}#map=16/${location.latitude}/${location.longitude}")
+                    } catch (_: IllegalArgumentException) {
+                        Toast.makeText(context, R.string.viewer_info_map_unavailable, Toast.LENGTH_SHORT).show()
                     }
-                },
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(stringResource(R.string.viewer_info_open_map))
-            }
+                }
+            },
+            modifier = Modifier.align(Alignment.End),
+        ) {
+            Text(stringResource(R.string.viewer_info_open_map))
         }
     }
 }
