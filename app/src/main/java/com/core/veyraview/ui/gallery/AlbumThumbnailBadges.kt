@@ -95,13 +95,20 @@ internal fun AlbumThumbnailBadges(
     if (primary == null && !hdr && !showLocation) return
 
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        val duration = thumbnail?.videoDurationMs
-        if (primary == AlbumMediaBadge.VIDEO && duration != null) {
-            VideoDurationBadge(duration)
-        } else if (primary != null) {
-            AlbumBadgeIcon(primary)
+        if (primary != null || hdr) {
+            Row(
+                modifier = if (showLocation) Modifier.weight(1f, fill = false) else Modifier,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val duration = thumbnail?.videoDurationMs
+                if (primary == AlbumMediaBadge.VIDEO && duration != null) {
+                    VideoDurationBadge(duration)
+                } else if (primary != null) {
+                    AlbumBadgeIcon(primary)
+                }
+                if (hdr) AlbumBadgeIcon(AlbumMediaBadge.HDR)
+            }
         }
-        if (hdr) AlbumBadgeIcon(AlbumMediaBadge.HDR)
         if (showLocation) AlbumBadgeImage(R.drawable.ic_media_location, R.string.viewer_info_location)
     }
 }
