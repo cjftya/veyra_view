@@ -6,6 +6,17 @@
     <string name="album_badge_raw">RAW 사진</string>
     <string name="album_badge_hdr">HDR 미디어</string>
     <string name="album_video">동영상</string>
+    <string name="viewer_info">미디어 정보</string>
+    <string name="viewer_info_close">닫기</string>
+    <string name="viewer_info_captured">촬영 일시</string>
+    <string name="viewer_info_modified">수정 일시</string>
+    <string name="viewer_info_file">미디어 파일</string>
+    <string name="viewer_info_location">촬영 위치</string>
+    <string name="viewer_info_allow_location">사진의 촬영 위치 읽기 허용</string>
+    <string name="viewer_info_map_preview">지도 미리보기 불러오기</string>
+    <string name="viewer_info_open_map">지도에서 열기</string>
+    <string name="viewer_info_map_unavailable">지도를 열 수 없어요</string>
+    <string name="viewer_info_exposure">%1$s초</string>
     <string name="viewer_back">앨범으로 돌아가기</string>
     <string name="viewer_play">동영상 재생</string>
     <string name="viewer_pause">동영상 일시정지</string>

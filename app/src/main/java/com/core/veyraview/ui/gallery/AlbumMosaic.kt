@@ -118,6 +118,7 @@ internal fun AlbumMosaic(
     coverPreview: Bitmap?,
     ambient: GalleryAmbientController,
     entered: Boolean,
+    photoLocationAllowed: Boolean,
     active: Boolean,
     initialRank: Int,
     initialOffset: Int,
@@ -358,6 +359,7 @@ internal fun AlbumMosaic(
                                         preview = coverPreview.takeIf { index == coverIndex },
                                         usePreviewFirst = !entered,
                                         fastScrolling = fastScrollTouching,
+                                        photoLocationAllowed = photoLocationAllowed,
                                         modifier = card.then(visibility),
                                         onPositioned = { cardCoordinates[uri] = it },
                                         onOpen = if (entered && active && closingViewport == null) {
@@ -586,6 +588,7 @@ private fun AlbumCard(
     preview: Bitmap?,
     usePreviewFirst: Boolean,
     fastScrolling: Boolean,
+    photoLocationAllowed: Boolean,
     modifier: Modifier,
     onPositioned: (LayoutCoordinates) -> Unit,
     onOpen: ((Bitmap?, ViewerEntryBounds?) -> Unit)?,
@@ -621,7 +624,12 @@ private fun AlbumCard(
                 contentScale = ContentScale.Crop,
             )
         }
-        AlbumThumbnailBadges(media, decoded, Modifier.align(Alignment.BottomEnd).padding(8.dp), loadMetadata = !fastScrolling)
+        AlbumThumbnailBadges(
+            media, decoded,
+            Modifier.align(Alignment.BottomEnd).padding(8.dp),
+            loadMetadata = !fastScrolling,
+            photoLocationAllowed = photoLocationAllowed,
+        )
     }
 }
 
