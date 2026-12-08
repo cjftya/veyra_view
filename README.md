@@ -8,9 +8,9 @@
 
 ## APK 다운로드
 
-[**Veyra View Smart Lens Ultra 2스레드 APK 다운로드**](https://github.com/cjftya/veyra_view/releases/download/v1.0.1-startup-test/Veyra_View_Smart_Lens_2Thread_Debug.apk)
+[**Veyra View APK 바로 다운로드**](https://github.com/cjftya/veyra_view/releases/download/v1.0.2-media-info-test/Veyra_View_Media_Info_Debug.apk)
 
-설치하면 앱 이름은 **Veyra View**로 표시돼요. Smart Lens에서 Ultra를 선택하면 기기 자원에 여유가 있을 때 타일 내부 연산을 2스레드로 실행해요.
+미디어 상세 정보, 촬영 위치 지도 미리보기, 폴더 썸네일 위치 배지가 포함된 디버그 빌드예요.
 
 소스에서 빌드하려면 [빌드 및 실행](#빌드-및-실행)을 참고하세요.
 
