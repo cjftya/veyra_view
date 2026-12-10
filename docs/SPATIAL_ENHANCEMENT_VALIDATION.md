@@ -1,6 +1,6 @@
 # HDRNet 및 SVDLUT 개발 검증
 
-기준은 Veyra View `main`의 `0e80f71e11b93d1b909650ac189bd207d043a255`예요. 개발 브랜치는 `codex/spatial-ai-enhancement`예요. 실제 Android 기기에서 이미지 품질과 영상 재생·성능을 확인하기 전에는 병합을 보류해요.
+기준은 Veyra View `main`의 `0e80f71e11b93d1b909650ac189bd207d043a255`예요. `codex/spatial-ai-enhancement`에서 구현했고, 테스트 APK에 대한 사용자 확인 후 코드의 `main` 반영을 진행했어요. 아래에는 수행한 검증과 남은 기기별 성능 측정 항목을 기록했어요.
 
 ## 구현 구조
 
