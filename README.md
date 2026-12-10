@@ -102,10 +102,10 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## 라이선스 및 법적 고지
 
-앱에 포함된 라이브러리와 모델의 고지 원문은 **더보기 → 설정 → 라이선스 및 법적 고지**에서 볼 수 있어요. Gradle 고지 검증은 런타임 라이브러리, 모델, 고지 파일과 배포 검토 상태를 확인해요.
+**더보기 → 설정 → 라이선스 및 법적 고지**에서 AI 모델이나 오픈소스 라이브러리를 선택하면 라이선스, 저작권 고지, 출처와 포함된 버전을 확인할 수 있어요. 라이선스와 고지 원문은 앱에 포함되어 오프라인에서도 열려요.
 
 ```sh
-bash ./gradlew :app:generateReleaseLicenseNotices :app:verifyReleaseLicenses
+bash ./gradlew :app:assembleRelease :app:bundleRelease
 ```
 
-배포용 고지는 `app/build/reports/license-notices/`에 생성돼요. 릴리즈 빌드에서는 모델 원본과 변환본에 대한 검토 기록 및 패키지 고지를 검증해요. 자세한 근거와 검증 항목은 [제3자 라이선스 배포 검토](docs/THIRD_PARTY_LICENSE_AUDIT.md)를 참고하세요.
+릴리즈 빌드는 모델·라이브러리 목록과 실제 APK/AAB에 포함된 고지 파일을 함께 검증해요. 별도 고지 문서가 필요한 배포 채널에는 같은 원문으로 생성한 `app/build/reports/license-notices/THIRD_PARTY_NOTICES.txt`를 첨부할 수 있어요. [제3자 라이선스 배포 검토](docs/THIRD_PARTY_LICENSE_AUDIT.md)

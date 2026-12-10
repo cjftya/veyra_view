@@ -23,16 +23,17 @@ class LicenseNoticesTest {
     val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun settingsOpensBundledNoticesAndBackReturnsToTheList() {
+    fun settingsOpensBundledNoticesAndRestoresDocumentNavigation() {
         compose.onNodeWithContentDescription(label(R.string.gallery_options)).performClick()
         compose.onNodeWithText(label(R.string.gallery_settings)).performClick()
         compose.onNodeWithText(label(R.string.licenses_title)).performClick()
 
         val fast = hasText("Smart Lens Fast")
         val list = compose.onNode(hasScrollToNodeAction())
-        compose.waitUntilExactlyOneExists(hasText(label(R.string.licenses_intro)), 10_000)
+        compose.waitUntilExactlyOneExists(hasText(label(R.string.licenses_models)), 10_000)
         list.performScrollToNode(fast)
         compose.onNode(fast).performClick()
+        compose.onNodeWithText(label(R.string.licenses_license)).performClick()
         val copyright = hasText("Redistribution and use in source and binary forms", substring = true)
         compose.waitUntilDoesNotExist(hasText(label(R.string.licenses_loading)), 10_000)
         list.performScrollToNode(copyright)
@@ -42,15 +43,19 @@ class LicenseNoticesTest {
         compose.waitUntilExactlyOneExists(copyright, 10_000)
 
         compose.runOnUiThread { activeActivity().onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText(label(R.string.licenses_documents)).assertExists()
+        compose.runOnUiThread { activeActivity().onBackPressedDispatcher.onBackPressed() }
         list.performScrollToNode(hasText("Smart Lens Ultra"))
         val onnx = hasText("ONNX Runtime")
         list.performScrollToNode(onnx)
         compose.onNode(onnx).performClick()
-        compose.waitUntilDoesNotExist(hasText(label(R.string.licenses_loading)), 10_000)
-        val thirdPartyHeading = hasText(label(R.string.licenses_third_party))
-        list.performScrollToNode(thirdPartyHeading)
-        compose.onNode(thirdPartyHeading).assertExists()
+        val thirdParty = hasText(label(R.string.licenses_third_party))
+        list.performScrollToNode(thirdParty)
+        compose.onNode(thirdParty).performClick()
+        compose.waitUntilExactlyOneExists(onnx, 10_000)
+        compose.onNodeWithText(label(R.string.licenses_document_error)).assertDoesNotExist()
 
+        compose.onNodeWithContentDescription(label(R.string.settings_back)).performClick()
         compose.onNodeWithContentDescription(label(R.string.settings_back)).performClick()
         compose.runOnUiThread { activeActivity().onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText(label(R.string.settings_about)).performClick()
