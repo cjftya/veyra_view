@@ -13,7 +13,7 @@
 
 ## 모델 설치와 변환
 
-체크포인트와 변환 출력은 공개 저장소 및 앱 패키지에 포함하지 않아요. Python 3.12 기준 HDRNet 검증은 `tensorflow-cpu==2.18.1`, `tf2onnx==1.16.1`, `numpy==1.26.4`, `onnx==1.17.0`, `onnxruntime==1.22.1`, Pillow를 사용했어요. SVDLUT는 CPU `torch==2.8.0`, `torchvision==0.23.0`, NumPy, Pillow, ONNX, ONNX Runtime을 사용했어요. SVDLUT 원본 커널 대조에는 C++ 컴파일러가 필요해요.
+Git 소스에는 모델 파일을 넣지 않아요. 기본 빌드에는 모델을 따로 설치하고, HDR 사전 릴리즈 APK는 변환 모델을 포함해 제공해요. Python 3.12 기준 HDRNet 검증은 `tensorflow-cpu==2.18.1`, `tf2onnx==1.16.1`, `numpy==1.26.4`, `onnx==1.17.0`, `onnxruntime==1.22.1`, Pillow를 사용했어요. SVDLUT는 CPU `torch==2.8.0`, `torchvision==0.23.0`, NumPy, Pillow, ONNX, ONNX Runtime을 사용했어요. SVDLUT 원본 커널 대조에는 C++ 컴파일러가 필요해요.
 
 1. [HDRNet 연구 프로젝트](https://groups.csail.mit.edu/graphics/hdrnet/)의 [체크포인트 ZIP](https://data.csail.mit.edu/graphics/hdrnet/pretrained_models.zip)에서 `pretrained_models/experts/experts_cm1/expertC/`를 풀어요. 해당 체크포인트의 `.data`, `.index`, `.meta`가 필요해요.
 2. [SVDLUT 원본 저장소](https://github.com/WontaeaeKim/SVDLUT/tree/4759030cb6a51641a97f4031f56bc21e032e5cea)의 `pretrained/fiveK_sRGB.pth`를 써요.
@@ -69,7 +69,7 @@ done
 
 이번 샘플에서 HDRNet은 밝기·조명이 다른 위치에서 전역 LUT와 차이를 보였어요. SVDLUT는 위치별 색 변화가 더 컸고, 모의 저조도 보정이 강하며 그라데이션 계조가 크게 줄었어요. **SVDLUT는 원본 가중치의 연속 좌표 사용 시 보정 품질을 추가 검증해야 해요.** 세 알고리즘의 시각적 우열, 여러 인물의 피부색 및 옷감, 실제 야간·역광, 확대와 광색역 출력은 추가 검증 항목이에요.
 
-모델 크기는 HDRNet ONNX 1,943,156 B와 가이드 448 B, SVDLUT ONNX 660,197 B예요. 계수 bitmap의 이론상 픽셀 데이터는 HDRNet 64 KiB, SVDLUT 약 39 KiB예요. 이는 버퍼 규모이며 실행 시 peak 메모리 측정값과는 달라요. 패키지에는 새 가중치가 없고, 라이선스 원문 4개의 압축 추가분은 디버그 APK 9,562 B와 릴리즈 APK/AAB 각 8,599 B예요.
+모델 크기는 HDRNet ONNX 1,943,156 B와 가이드 448 B, SVDLUT ONNX 660,197 B예요. 계수 bitmap의 이론상 픽셀 데이터는 HDRNet 64 KiB, SVDLUT 약 39 KiB예요. 이는 버퍼 규모이며 실행 시 peak 메모리 측정값과는 달라요. 기본 빌드에서 라이선스 원문 4개의 압축 추가분은 디버그 APK 9,562 B와 릴리즈 APK/AAB 각 8,599 B예요.
 
 같은 호스트에서 2스레드 ONNX Runtime의 초기화 시간은 Adaptive 3D LUT 9.07ms, HDRNet 10.19ms, SVDLUT 7.75ms였어요. 256×256 입력 추론 중앙값/p95는 각각 1.63/2.76ms, 0.96/1.53ms, 0.82/1.16ms였어요. 이 측정은 데스크톱 CPU의 모델 실행을 비교하며 Android readback, GPU와 영상 디코딩 시간은 포함하지 않아요.
 
@@ -81,7 +81,7 @@ done
 
 ## 라이선스 및 패키징
 
-- HDRNet과 SVDLUT의 Apache-2.0 라이선스 전문 및 변경 고지를 앱 설정의 오픈소스 라이선스 화면에 등록했어요. 고정 리비전에서 별도의 업스트림 NOTICE 파일은 발견되지 않았고, HDRNet 저작권 및 논문 저자를 고지에 기록했어요. 공개 저장소와 로컬 빌드 결과물에는 두 모델의 가중치 및 변환본을 포함하지 않았어요. 배포 가능한 가중치의 범위는 저자나 배포처의 명시적 확인이 필요해요. [HDRNet 소스](https://github.com/google/hdrnet/tree/e9a5bf59a232ee7562d02a6cf4dc5cef6191b6c6) · [SVDLUT 소스](https://github.com/WontaeaeKim/SVDLUT/tree/4759030cb6a51641a97f4031f56bc21e032e5cea)
+- HDRNet과 SVDLUT의 Apache-2.0 라이선스 전문 및 변경 고지를 앱 설정의 오픈소스 라이선스 화면에 등록했어요. 고정 리비전에서 별도의 업스트림 NOTICE 파일은 발견되지 않았고, HDRNet 저작권 및 논문 저자를 고지에 기록했어요. 기본 소스 및 기본 패키지에서 모델 가중치는 별도로 관리해요. HDR 사전 릴리즈 APK에는 두 모델의 변환본이 포함돼요. HDRNet Expert C CM1 가중치에는 별도 재배포 허가를 명시한 문서를 확인하지 못했어요. [HDRNet 소스](https://github.com/google/hdrnet/tree/e9a5bf59a232ee7562d02a6cf4dc5cef6191b6c6) · [SVDLUT 소스](https://github.com/WontaeaeKim/SVDLUT/tree/4759030cb6a51641a97f4031f56bc21e032e5cea)
 - FiveK 사진의 연구용 이용 조건은 체크포인트와 별개예요. PPR10K은 학습 샘플·가중치 범위 밖이며 별도 검토가 필요해요. [FiveK 이용 조건](https://data.csail.mit.edu/graphics/fivek/) · [PPR10K](https://github.com/csjliang/PPR10K)
 - 기존 AI Adaptive 3D LUT의 sRGB 가중치 라이선스는 작성자 답변과 기존 저장소 검토 기록을 다시 확인했고, 번들된 classifier 및 LUT basis의 SHA-256을 기존 매니페스트와 대조했어요. [작성자 답변](https://github.com/HuiZeng/Image-Adaptive-3DLUT/issues/42#issuecomment-925451093) · [기존 제3자 라이선스 검토](THIRD_PARTY_LICENSE_AUDIT.md)
 
@@ -93,7 +93,7 @@ done
 | `:app:assembleRelease` | 릴리즈 lint, R8 및 APK 라이선스 패키징 검사 통과 | +42,030 B |
 | `:app:bundleRelease` | AAB 라이선스 패키징 검사 통과 | +40,306 B |
 
-디버그 APK, 서명 없는 릴리즈 APK, AAB의 spatial enhancement 자산은 두 프로젝트의 라이선스 2개와 변경 고지 2개예요. 모델 설치 파일은 앱 외부에서 관리해요. 작업 결과는 개발 브랜치에 기록했어요. GitHub 정식 릴리즈와 공개 APK 다운로드는 기존 상태예요.
+기본 디버그 APK, 서명 없는 릴리즈 APK, AAB의 spatial enhancement 자산은 두 프로젝트의 라이선스 2개와 변경 고지 2개예요. 별도로 배포하는 HDR 사전 릴리즈는 모델 자산까지 검증했고, 다운로드 링크는 [README](../README.md#apk-다운로드)에 있어요.
 
 ## SVDLUT 실기기 피드백 후 출력 보정
 

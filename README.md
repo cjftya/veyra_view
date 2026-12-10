@@ -8,9 +8,13 @@
 
 ## APK 다운로드
 
-[**Veyra View APK 바로 다운로드**](https://github.com/cjftya/veyra_view/releases/download/v1.0.2-media-info-test/Veyra_View_Media_Info_Debug.apk)
+[**Veyra View HDR 테스트 APK 바로 다운로드**](https://github.com/cjftya/veyra_view/releases/download/v1.0.3-hdr-photo-test/Veyra_View_HDR_Photo_Debug.apk)
 
-미디어 상세 정보, 촬영 위치 지도 미리보기, 폴더 썸네일 위치 배지가 포함된 디버그 빌드예요.
+HDR 사진 자동 보정과 알고리즘 선택 화살표가 포함된 테스트 버전이에요. HDRNet과 SVDLUT 모델을 함께 제공하므로 설치 후 바로 선택할 수 있어요.
+
+이 APK에는 디버그 서명이 사용돼요. 이전 HDR 테스트 APK 위에는 덮어 설치할 수 있어요. 기존 공개 `v1.0.2` APK를 사용하는 경우 새 APK와 서명이 달라 덮어 설치할 수 없어요.
+
+[이전 공개 테스트 APK](https://github.com/cjftya/veyra_view/releases/download/v1.0.2-media-info-test/Veyra_View_Media_Info_Debug.apk) · [릴리즈 안내](https://github.com/cjftya/veyra_view/releases/tag/v1.0.3-hdr-photo-test)
 
 소스에서 빌드하려면 [빌드 및 실행](#빌드-및-실행)을 참고하세요.
 
