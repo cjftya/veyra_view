@@ -33,19 +33,15 @@ class ViewerAdjustmentTest {
     }
 
     @Test
-    fun manualAndAutoCombineAndOriginalPreviewRestoresBoth() {
+    fun manualAndAutoCombineAndResetRestoresDefaults() {
         val state = ViewerAdjustmentState()
+        assertEquals(EnhancementAlgorithm.AdaptiveLut, state.algorithm)
         val auto = EnhancementResult(tone = ViewerAdjustments(gamma = 1.24f))
         val manual = ViewerAdjustments(brightness = 0.12f, shadows = 0.3f)
         state.automatic = true
         state.strength = 0.5f
         state.change(manual)
         assertTrue(state.automatic)
-        assertEquals(ViewerAdjustment(manual, auto, 0.5f), state.effective(auto))
-
-        state.original = true
-        assertEquals(ViewerAdjustment(ViewerAdjustments.Original), state.effective(auto))
-        state.original = false
         assertEquals(ViewerAdjustment(manual, auto, 0.5f), state.effective(auto))
 
         state.automatic = false
@@ -59,7 +55,7 @@ class ViewerAdjustmentTest {
     }
 
     @Test
-    fun fadingAutoLeavesManualValuesAndOriginalPreviewIntact() {
+    fun fadingAutoLeavesManualValuesIntact() {
         val state = ViewerAdjustmentState()
         val manual = ViewerAdjustments(contrast = 1.2f)
         val auto = EnhancementResult(tone = ViewerAdjustments(gamma = 1.24f))
@@ -68,9 +64,6 @@ class ViewerAdjustmentTest {
 
         assertEquals(ViewerAdjustment(manual, auto, 0.3f), state.effective(auto, autoStrength = 0.3f))
         assertEquals(ViewerAdjustment(manual, strength = 0.6f), state.effective(auto, autoStrength = 0f))
-
-        state.original = true
-        assertEquals(ViewerAdjustment(ViewerAdjustments.Original), state.effective(auto, autoStrength = 0.3f))
     }
 
     @Test

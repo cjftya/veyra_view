@@ -38,8 +38,7 @@ internal class ViewerAdjustmentState {
     var manual by mutableStateOf(ViewerAdjustments.Original)
         private set
     var automatic by mutableStateOf(false)
-    var original by mutableStateOf(false)
-    var algorithm by mutableStateOf(EnhancementAlgorithm.ShadowEnhancement)
+    var algorithm by mutableStateOf(EnhancementAlgorithm.AdaptiveLut)
     var strength by mutableFloatStateOf(1f)
     val analysisCache = LruCache<EnhancementCacheKey, AnalyzedEnhancement>(8)
 
@@ -50,12 +49,10 @@ internal class ViewerAdjustmentState {
     fun reset() {
         manual = ViewerAdjustments.Original
         automatic = false
-        original = false
         strength = 1f
     }
 
     fun effective(auto: EnhancementResult?, autoStrength: Float = if (automatic) strength else 0f): ViewerAdjustment {
-        if (original) return ViewerAdjustment(ViewerAdjustments.Original)
         return if (auto != null && autoStrength > 0f) ViewerAdjustment(manual, auto, autoStrength)
         else ViewerAdjustment(manual, strength = strength)
     }

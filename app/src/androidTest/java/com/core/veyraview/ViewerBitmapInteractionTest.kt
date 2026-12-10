@@ -7,6 +7,11 @@ import android.graphics.Gainmap
 import android.net.Uri
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
@@ -34,8 +39,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.core.veyraview.data.AlbumMedia
 import com.core.veyraview.data.FolderCover
 import com.core.veyraview.data.MediaRecency
+import com.core.veyraview.ui.viewer.EnhancementResult
 import com.core.veyraview.ui.viewer.MediaViewer
 import com.core.veyraview.ui.viewer.SmartLensMode
+import com.core.veyraview.ui.viewer.ViewerAdjustmentPanel
+import com.core.veyraview.ui.viewer.ViewerAdjustmentState
 import com.core.veyraview.ui.viewer.ViewerEntryBounds
 import com.core.veyraview.ui.viewer.readSmartLensModels
 import java.io.File
@@ -96,7 +104,36 @@ class ViewerBitmapInteractionTest {
     }
 
     @Test
-    fun adjustmentAndOriginalPreviewSurviveHandoffZoomAndMediaChange() {
+    fun autoAnalysisStatusKeepsAdjustmentControlsInPlace() {
+        val state = ViewerAdjustmentState()
+        val result = mutableStateOf<Result<EnhancementResult>?>(null)
+        compose.setContent {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                ViewerAdjustmentPanel(state, result.value, video = false, sdr = true, onClose = {})
+            }
+        }
+        val slider = description(R.string.viewer_adjust_brightness)
+        val bounds = slider.fetchSemanticsNode().boundsInRoot
+
+        text(R.string.viewer_adjust_auto).performClick()
+        text(R.string.viewer_adjust_analyzing).assertExists()
+        assertEquals(bounds, slider.fetchSemanticsNode().boundsInRoot)
+
+        compose.runOnIdle { result.value = Result.success(EnhancementResult()) }
+        text(R.string.viewer_adjust_analyzing).assertDoesNotExist()
+        assertEquals(bounds, slider.fetchSemanticsNode().boundsInRoot)
+
+        compose.runOnIdle { result.value = Result.failure(IllegalStateException()) }
+        text(R.string.viewer_adjust_auto_error).assertExists()
+        assertEquals(bounds, slider.fetchSemanticsNode().boundsInRoot)
+
+        text(R.string.viewer_adjust_reset).performClick()
+        text(R.string.viewer_adjust_auto_error).assertDoesNotExist()
+        assertEquals(bounds, slider.fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test
+    fun adjustmentAndResetWorkAfterHandoffAndZoom() {
         val first = writePhoto(40)
         val second = writePhoto(120)
         try {
@@ -136,7 +173,7 @@ class ViewerBitmapInteractionTest {
             assertTrue(redAtCenter() > original + 0.15f)
 
             description(R.string.viewer_adjust).performClick()
-            compose.onNodeWithText(compose.activity.getString(R.string.viewer_adjust_original)).performClick()
+            text(R.string.viewer_adjust_reset).performClick()
             description(R.string.viewer_adjust_close).performClick()
             assertEquals(original, redAtCenter(), 0.01f)
 

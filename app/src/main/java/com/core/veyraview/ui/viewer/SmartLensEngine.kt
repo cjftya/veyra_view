@@ -4,7 +4,6 @@ import ai.onnxruntime.OnnxJavaType
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
-import ai.onnxruntime.TensorInfo
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
@@ -26,7 +25,6 @@ import androidx.compose.ui.geometry.Rect as ViewerRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntRect
 import com.core.veyraview.BuildConfig
-import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.ceil
@@ -77,7 +75,12 @@ internal suspend fun runSmartLens(
     try {
         viewerInferenceLock.withLock {
             val coroutine = currentCoroutineContext()
-            val resources = checkSmartLensResources(context)
+            val resources = try {
+                checkSmartLensResources(context)
+            } catch (error: SmartLensResourcesUnavailable) {
+                releaseSmartLensInference()
+                throw error
+            }
             val threads = selectSmartLensIntraOpThreads(
                 model.mode, Runtime.getRuntime().availableProcessors(), resources, timing?.requestedThreads,
             ) ?: throw SmartLensResourcesUnavailable()
@@ -95,15 +98,18 @@ internal suspend fun runSmartLens(
                 val output = Bitmap.createBitmap(plan.output.width.toInt(), plan.output.height.toInt(), Bitmap.Config.ARGB_8888)
                 var published = false
                 try {
-                    withSmartLensSession(context, model, threads, timing) { environment, session, options ->
-                        val canvas = Canvas(output)
-                        SmartLensTiles(source, model, plan.sample, environment, session, detailOnly, timing).use { painter ->
-                            progress(SmartLensStatus.Running(0, plan.tiles.size))
-                            plan.tiles.forEachIndexed { index, tile ->
-                                coroutine.ensureActive()
-                                checkSmartLensResources(context)
-                                painter.draw(tile, plan.region, canvas, options, index)
-                                progress(SmartLensStatus.Running(index + 1, plan.tiles.size))
+                    withSmartLensInference(context, model, threads, timing) { environment, session ->
+                        output.eraseColor(Color.TRANSPARENT)
+                        withSmartLensRunOptions(timing) { options ->
+                            val canvas = Canvas(output)
+                            SmartLensTiles(source, model, plan.sample, environment, session, detailOnly, timing).use { painter ->
+                                progress(SmartLensStatus.Running(0, plan.tiles.size))
+                                plan.tiles.forEachIndexed { index, tile ->
+                                    coroutine.ensureActive()
+                                    checkSmartLensResources(context)
+                                    painter.draw(tile, plan.region, canvas, options, index)
+                                    progress(SmartLensStatus.Running(index + 1, plan.tiles.size))
+                                }
                             }
                         }
                     }
@@ -126,74 +132,15 @@ internal suspend fun runSmartLens(
 }
 
 @RequiresApi(33)
-internal fun checkSmartLensResources(context: Context): SmartLensResources {
+internal fun checkSmartLensResources(context: Context): SmartLensResources =
+    smartLensResources(context).also { if (!it.allowsInference) throw SmartLensResourcesUnavailable() }
+
+@RequiresApi(33)
+internal fun smartLensResources(context: Context): SmartLensResources {
     val activity = context.getSystemService(ActivityManager::class.java)
     val memory = ActivityManager.MemoryInfo().also(activity::getMemoryInfo)
     val thermal = context.getSystemService(PowerManager::class.java).currentThermalStatus
     return SmartLensResources(activity.isLowRamDevice, memory.lowMemory, memory.availMem, memory.threshold, thermal)
-        .also { if (!it.allowsInference) throw SmartLensResourcesUnavailable() }
-}
-
-@RequiresApi(33)
-private suspend fun withSmartLensSession(
-    context: Context,
-    model: SmartLensModel,
-    intraOpThreads: Int,
-    timing: SmartLensMeasurement?,
-    run: suspend (OrtEnvironment, OrtSession, OrtSession.RunOptions) -> Unit,
-) {
-    var file: File? = null
-    try {
-        val modelFile = timing.measure(SmartLensStage.ModelPreparation) {
-            val directory = File(context.cacheDir, "smart-lens-models")
-            check(directory.isDirectory || directory.mkdir())
-            directory.listFiles { entry -> entry.name.startsWith("smart-lens-") && entry.extension == "onnx" }
-                ?.forEach { it.delete() }
-            if (directory.usableSpace < model.bytes * 2) throw SmartLensResourcesUnavailable()
-            File.createTempFile("smart-lens-", ".onnx", directory).also {
-                file = it
-                model.copyTo(context, it)
-            }
-        }
-        currentCoroutineContext().ensureActive()
-        checkSmartLensResources(context)
-        val environment = OrtEnvironment.getEnvironment()
-        OrtSession.SessionOptions().use { options ->
-            options.setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
-            options.setIntraOpNumThreads(intraOpThreads)
-            options.setInterOpNumThreads(1)
-            options.setCPUArenaAllocator(false)
-            options.setMemoryPatternOptimization(false)
-            options.addConfigEntry("session.intra_op.allow_spinning", "0")
-            val session = timing.measure(SmartLensStage.SessionCreation) {
-                environment.createSession(modelFile.absolutePath, options)
-            }
-            var closeStarted = 0L
-            try {
-                session.use {
-                    try {
-                        fun validate(info: TensorInfo, edge: Int, type: OnnxJavaType) {
-                            val expected = longArrayOf(1, 3, edge.toLong(), edge.toLong())
-                            require(info.type == type && info.shape.size == expected.size)
-                            require(info.shape.indices.all { info.shape[it] == expected[it] || info.shape[it] == -1L })
-                        }
-                        require(session.inputNames == setOf(model.input) && session.outputNames == setOf(model.output))
-                        validate(session.inputInfo.getValue(model.input).info as TensorInfo, model.edge, model.inputType)
-                        validate(session.outputInfo.getValue(model.output).info as TensorInfo, model.edge * model.scale, model.outputType)
-                        withSmartLensRunOptions(timing) { runOptions -> run(environment, session, runOptions) }
-                    } finally {
-                        if (timing != null) closeStarted = SystemClock.elapsedRealtimeNanos()
-                    }
-                }
-            } finally {
-                if (timing != null) {
-                    timing.stageNanos[SmartLensStage.SessionClose.ordinal] = SystemClock.elapsedRealtimeNanos() - closeStarted
-                }
-            }
-        }
-    } finally {
-        file?.delete()
-    }
 }
 
 private suspend fun withSmartLensRunOptions(

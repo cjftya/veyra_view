@@ -6,6 +6,8 @@ import com.core.veyraview.ui.viewer.SmartLensResources
 import com.core.veyraview.ui.viewer.selectSmartLensIntraOpThreads
 import com.core.veyraview.ui.viewer.smartLensThreadCandidates
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -39,6 +41,15 @@ class SmartLensThreadPolicyTest {
             }
         }
         assertEquals(1, selectSmartLensIntraOpThreads(SmartLensMode.Ultra, 0, normal, 2))
+    }
+
+    @Test
+    fun idleSessionsRequireFiveHundredTwelveMibAndLightThermalStatus() {
+        assertTrue(normal.allowsIdleSession)
+        assertTrue(normal.copy(thermalStatus = PowerManager.THERMAL_STATUS_LIGHT).allowsIdleSession)
+        assertFalse(normal.copy(availableBytes = normal.availableBytes - 1).allowsIdleSession)
+        assertFalse(normal.copy(thermalStatus = PowerManager.THERMAL_STATUS_MODERATE).allowsIdleSession)
+        assertFalse(normal.copy(lowMemory = true).allowsIdleSession)
     }
 
     @Test

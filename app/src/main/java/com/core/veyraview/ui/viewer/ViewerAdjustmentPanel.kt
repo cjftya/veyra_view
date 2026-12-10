@@ -36,6 +36,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -188,14 +189,16 @@ internal fun ViewerAdjustmentPanel(
             HorizontalDivider(color = AdjustmentDivider)
             AdjustmentSlider(state, control)
             if (smartLens != null) SmartLensControls(smartLens)
-            if (message != null) {
-                Text(
-                    stringResource(message),
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    color = AdjustmentSecondaryText,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
+            // Reserve space so analysis updates do not move the bottom-aligned controls.
+            Text(
+                text = message?.let { stringResource(it) }.orEmpty(),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                color = AdjustmentSecondaryText,
+                style = MaterialTheme.typography.bodySmall,
+                minLines = 2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -279,14 +282,6 @@ private fun AdjustmentOptionsMenu(
                         },
                     )
                 }
-                HorizontalDivider(color = AdjustmentDivider)
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.viewer_adjust_reset)) },
-                    onClick = {
-                        state.reset()
-                        dismiss()
-                    },
-                )
             }
         }
     }
@@ -356,7 +351,9 @@ private fun AdjustmentSlider(state: ViewerAdjustmentState, control: AdjustmentCo
             textAlign = TextAlign.End,
             maxLines = 1,
         )
-        AdjustmentChip(R.string.viewer_adjust_original, state.original) { state.original = !state.original }
+        TextButton(onClick = state::reset) {
+            Text(stringResource(R.string.viewer_adjust_reset), color = AdjustmentText, maxLines = 1)
+        }
     }
 }
 

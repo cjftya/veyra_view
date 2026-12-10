@@ -18,6 +18,11 @@ internal data class SmartLensResources(
     val thermalStatus: Int,
 ) {
     @get:RequiresApi(29)
+    val allowsIdleSession: Boolean
+        get() = allowsInference && availableBytes - thresholdBytes >= ParallelMemoryHeadroom &&
+            thermalStatus <= PowerManager.THERMAL_STATUS_LIGHT
+
+    @get:RequiresApi(29)
     val allowsInference: Boolean
         get() = smartLensMemoryAllows(lowRam, lowMemory, availableBytes, thresholdBytes) &&
             thermalStatus < PowerManager.THERMAL_STATUS_SEVERE
