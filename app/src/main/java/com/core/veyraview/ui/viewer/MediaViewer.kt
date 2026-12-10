@@ -271,7 +271,79 @@ internal fun MediaViewer(
             userScrollEnabled = canSwipeMedia,
         ) { page ->
             val active = page == pager.settledPage
-            val loaded by remember(page) { derivedSta…1051 tokens truncated…                 exitBounds = if (closing && item.cover.uri.toString() == closingUri) {
+            val loaded by remember(page) { derivedStateOf { latestItemAt(page) } }
+            val item = loaded
+            val canSwipeVertically = active && canSwipeMedia && !pager.isScrollInProgress
+            val canOpenInfo = item != null
+            val pageModifier = Modifier.pointerInput(canSwipeVertically, canOpenInfo, panelHeightPx) {
+                if (!canSwipeVertically) return@pointerInput
+                val closeDistance = 96.dp.toPx()
+                val openDistance = 72.dp.toPx()
+                val fastSwipe = 700.dp.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val velocity = VelocityTracker()
+                    velocity.addPosition(down.uptimeMillis, down.position)
+                    var verticalDirection = 0
+                    var released = false
+                    try {
+                        while (true) {
+                            val change = awaitPointerEvent().changes.singleOrNull() ?: break
+                            if (change.id != down.id || change.isConsumed) break
+                            val displacement = change.position - down.position
+                            velocity.addPosition(change.uptimeMillis, change.position)
+                            if (!change.pressed) {
+                                when {
+                                    verticalDirection > 0 && displacement.y >= closeDistance &&
+                                        displacement.y > abs(displacement.x) -> {
+                                        change.consume()
+                                        currentClose()
+                                    }
+                                    verticalDirection < 0 -> {
+                                        change.consume()
+                                        released = true
+                                        val speed = velocity.calculateVelocity().y
+                                        latestSettleInfo(
+                                            speed < -fastSwipe || (speed < fastSwipe && -displacement.y >= openDistance),
+                                        )
+                                    }
+                                }
+                                break
+                            }
+                            if (verticalDirection == 0) {
+                                val vertical = abs(displacement.y)
+                                val horizontal = abs(displacement.x)
+                                val slop = viewConfiguration.touchSlop
+                                if (maxOf(vertical, horizontal) <= slop) continue
+                                if (vertical <= horizontal || (displacement.y < 0 && !canOpenInfo)) break
+                                verticalDirection = if (displacement.y < 0) -1 else 1
+                            }
+                            if (change.positionChanged()) change.consume()
+                            if (verticalDirection < 0) {
+                                infoProgress = ((-displacement.y - viewConfiguration.touchSlop) / panelHeightPx).coerceIn(0f, 1f)
+                            }
+                        }
+                    } finally {
+                        if (verticalDirection < 0 && !released && infoProgress > 0f) latestSettleInfo(false)
+                    }
+                }
+            }
+            if (item == null) {
+                Box(pageModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Color.White)
+                }
+            } else key(item.cover.uri) {
+                ViewerPage(
+                    item = item,
+                    modifier = pageModifier.graphicsLayer {
+                        translationY = -size.height * 0.27f * infoProgress
+                    },
+                    preview = preview.takeIf { page == openedAt },
+                    active = active,
+                    canTransform = active && !infoEngaged && !entering && !closing && !adjustmentOpen && !pager.isScrollInProgress,
+                    gesture = gesture,
+                    entering = entering,
+                    exitBounds = if (closing && item.cover.uri.toString() == closingUri) {
                         rootOrigin?.let { returnTarget?.bounds?.translate(-it) }
                     } else null,
                     exitProgress = { exit.value },
