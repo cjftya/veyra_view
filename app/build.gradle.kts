@@ -8,6 +8,8 @@ plugins {
 
 apply(from = rootProject.file("gradle/license-notices.gradle"))
 
+val smartLensQnnProbe = providers.gradleProperty("smartLensQnnProbe").map(String::toBoolean).orElse(false)
+
 androidComponents.onVariants { variant ->
     val configureLicenseNotices = extra["configureLicenseNotices"] as Closure<*>
     if (variant.name == "release") {
@@ -34,16 +36,27 @@ android {
         versionCode = 1
         versionName = "1.0"
 
+        buildConfigField("boolean", "SMART_LENS_QNN_PROBE", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
+        debug {
+            if (smartLensQnnProbe.get()) {
+                applicationIdSuffix = ".qnnprobe"
+                ndk.abiFilters.add("arm64-v8a")
+                buildConfigField("boolean", "SMART_LENS_QNN_PROBE", "true")
+            }
+        }
         release {
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
+    }
+    if (smartLensQnnProbe.get()) {
+        sourceSets.named("debug") { manifest.srcFile("src/qnnProbe/AndroidManifest.xml") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -61,7 +74,13 @@ android {
 
 dependencies {
     implementation(libs.androidx.media3.exoplayer)
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
+    val standardOrt = "com.microsoft.onnxruntime:onnxruntime-android:1.22.0"
+    releaseImplementation(standardOrt)
+    if (smartLensQnnProbe.get()) {
+        debugImplementation("com.microsoft.onnxruntime:onnxruntime-android-qnn:1.29.0")
+    } else {
+        debugImplementation(standardOrt)
+    }
     implementation(libs.androidx.exifinterface)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)

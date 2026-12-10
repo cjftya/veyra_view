@@ -8,7 +8,10 @@ import ai.onnxruntime.OrtSession
 import ai.onnxruntime.TensorInfo
 import android.content.Context
 import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.Os
 import androidx.annotation.RequiresApi
+import com.core.veyraview.BuildConfig
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +23,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 
-internal enum class SmartLensBackend { Cpu, Xnnpack }
+internal enum class SmartLensBackend(val provider: OrtProvider, val profileName: String) {
+    Cpu(OrtProvider.CPU, "CPUExecutionProvider"),
+    Xnnpack(OrtProvider.XNNPACK, "XnnpackExecutionProvider"),
+    QnnHtp(OrtProvider.QNN, "QNNExecutionProvider"),
+    QnnGpu(OrtProvider.QNN, "QNNExecutionProvider"),
+}
 
 // Retain one native session briefly, and only while Adaptive LUT has relinquished its own.
 private const val SessionIdleMillis = 5_000L
@@ -65,7 +73,7 @@ internal suspend fun withSmartLensInference(
     timing: SmartLensMeasurement?,
     run: suspend (OrtEnvironment, OrtSession) -> Unit,
 ) {
-    var backend = timing?.requestedBackend ?: SmartLensBackend.Cpu
+    val backend = timing?.requestedBackend ?: SmartLensBackend.Cpu
     val environment = OrtEnvironment.getEnvironment()
     timing?.availableProviders = OrtEnvironment.getAvailableProviders().toString()
     try {
@@ -74,8 +82,7 @@ internal suspend fun withSmartLensInference(
         currentCoroutineContext().ensureActive()
         if (backend == SmartLensBackend.Cpu || timing?.allowFallback != true) throw error
         timing.fallbackReason = error.message
-        backend = SmartLensBackend.Cpu
-        runBackend(context, InferenceKey(model, backend, threads), environment, timing, run)
+        runBackend(context, InferenceKey(model, SmartLensBackend.Cpu, threads), environment, timing, run)
     }
 }
 
@@ -100,8 +107,8 @@ private suspend fun runBackend(
         existing
     } else {
         releaseSmartLensInference()
-        if (key.backend == SmartLensBackend.Xnnpack && OrtProvider.XNNPACK !in OrtEnvironment.getAvailableProviders()) {
-            throw OrtException("XNNPACK is unavailable in this ORT build")
+        if (key.backend.provider !in OrtEnvironment.getAvailableProviders()) {
+            throw OrtException("${key.backend} is unavailable in this ORT build")
         }
         val file = timing.measure(SmartLensStage.ModelPreparation) { prepareSmartLensModel(context, key.model) }
         currentCoroutineContext().ensureActive()
@@ -148,8 +155,34 @@ private fun createInference(
         options.setCPUArenaAllocator(false)
         options.setMemoryPatternOptimization(false)
         options.addConfigEntry("session.intra_op.allow_spinning", "0")
-        if (key.backend == SmartLensBackend.Xnnpack) {
-            options.addXnnpack(mapOf("intra_op_num_threads" to key.threads.toString()))
+        when (key.backend) {
+            SmartLensBackend.Cpu -> Unit
+            SmartLensBackend.Xnnpack -> options.addXnnpack(mapOf("intra_op_num_threads" to key.threads.toString()))
+            SmartLensBackend.QnnHtp, SmartLensBackend.QnnGpu -> {
+                if (!BuildConfig.SMART_LENS_QNN_PROBE) throw OrtException("QNN requires the probe build")
+                val isHtp = key.backend == SmartLensBackend.QnnHtp
+                val fileName = if (isHtp) "libQnnHtp.so" else "libQnnGpu.so"
+                val library = File(context.applicationInfo.nativeLibraryDir, fileName)
+                if (!library.isFile) throw OrtException("$fileName is missing on this device")
+                val providerOptions = mutableMapOf("backend_path" to library.absolutePath)
+                if (isHtp) {
+                    // FastRPC needs the extracted APK directory to locate its DSP skeleton.
+                    val directory = requireNotNull(library.parent)
+                    val inherited = Os.getenv("ADSP_LIBRARY_PATH").orEmpty()
+                    val searchPath = (listOf(directory) + inherited.split(';'))
+                        .filter(String::isNotBlank).distinct().joinToString(";")
+                    try {
+                        Os.setenv("ADSP_LIBRARY_PATH", searchPath, true)
+                    } catch (error: ErrnoException) {
+                        throw OrtException("Cannot configure the DSP library path: ${error.message}")
+                    }
+                    providerOptions["offload_graph_io_quantization"] = "0"
+                    providerOptions["enable_htp_fp16_precision"] = "1"
+                }
+                // Make a successful probe distinguishable from a silent mixed/CPU run.
+                options.addConfigEntry("session.disable_cpu_ep_fallback", "1")
+                options.addQnn(providerOptions)
+            }
         }
         if (profiling) {
             val prefix = "smart-lens-${key.model.mode}-${key.backend}-${SystemClock.elapsedRealtimeNanos()}"

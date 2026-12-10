@@ -6,7 +6,7 @@ import java.util.concurrent.atomic.AtomicLong
 internal enum class SmartLensStage { OpenSource, ModelPreparation, SessionCreation, SessionClose, Decode, Input, Output, Composite }
 
 internal class SmartLensMeasurement(
-    val requestedThreads: Int,
+    val requestedThreads: Int?,
     val onFirstNativeRun: (() -> Unit)? = null,
     val compareTensor: ((tileIndex: Int, rgb: FloatArray) -> Unit)? = null,
     val requestedBackend: SmartLensBackend = SmartLensBackend.Cpu,

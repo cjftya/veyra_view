@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import com.core.veyraview.BuildConfig
 import com.core.veyraview.R
 import com.core.veyraview.data.AlbumMedia
 import kotlin.math.roundToInt
@@ -41,12 +42,22 @@ internal val SmartLensRadiusRange = 0.08f..0.40f
 internal data class SmartLensVideoFrame(val timestamp: Long, val seekGeneration: Long)
 internal data class SmartLensApplication(val area: SmartLensArea, val frame: SmartLensVideoFrame?)
 
+internal data class SmartLensProbeResult(
+    val backend: SmartLensBackend,
+    val usedFallback: Boolean,
+    val elapsedMillis: Long,
+)
+
 internal class SmartLensControl {
     var animationWork: Job? = null
     private val generations = SmartLensGeneration()
     val generation get() = generations.current
 
     var mode by mutableStateOf(SmartLensMode.Off)
+        private set
+    var probeBackend by mutableStateOf(SmartLensBackend.Cpu)
+        private set
+    var probeResult by mutableStateOf<SmartLensProbeResult?>(null)
         private set
     var scope by mutableStateOf(SmartLensScope.Lens)
         private set
@@ -65,6 +76,23 @@ internal class SmartLensControl {
         if (value == mode) return
         clear()
         mode = value
+    }
+
+    fun selectProbeBackend(value: SmartLensBackend) {
+        if (value == probeBackend) return
+        clear()
+        requestSmartLensInferenceRelease()
+        probeBackend = value
+    }
+
+    fun recordProbeResult(expected: Long, measurement: SmartLensMeasurement) {
+        if (generations.accepts(expected) && status == SmartLensStatus.Completed) {
+            probeResult = SmartLensProbeResult(
+                measurement.backend,
+                measurement.fallbackReason != null,
+                measurement.totalNanos / 1_000_000,
+            )
+        }
     }
 
     fun selectScope(value: SmartLensScope) {
@@ -93,6 +121,7 @@ internal class SmartLensControl {
     fun apply(application: SmartLensApplication) {
         generations.advance()
         request = application
+        probeResult = null
         status = SmartLensStatus.Preparing
     }
 
@@ -106,6 +135,7 @@ internal class SmartLensControl {
         generations.advance()
         request = null
         result = null
+        probeResult = null
         status = SmartLensStatus.Idle
     }
 
@@ -320,8 +350,12 @@ internal fun rememberSmartLens(
                 target.bounds.width * fit.width.roundToInt() * transform.scale,
                 target.bounds.height * fit.height.roundToInt() * transform.scale,
             )
+            val probe = if (BuildConfig.SMART_LENS_QNN_PROBE) {
+                SmartLensMeasurement(null, requestedBackend = control.probeBackend, reuseSession = true, allowFallback = true)
+            } else null
             runSmartLens(
                 context, model, target, screen,
+                measurement = probe,
                 detailOnly = detailOnly,
                 openSource = { if (captured != null) SmartLensFrame(captured) else
                     openSmartLensStill(context.contentResolver, item.cover.uri, item.mimeType) },
@@ -343,6 +377,7 @@ internal fun rememberSmartLens(
                         control.publish(generation, SmartLensApplication(target, frame), result)
                 },
             )
+            if (probe != null) control.recordProbeResult(generation, probe)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: SmartLensResourcesUnavailable) {

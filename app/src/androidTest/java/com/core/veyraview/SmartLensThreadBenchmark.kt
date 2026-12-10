@@ -1,6 +1,7 @@
 package com.core.veyraview
 
 import ai.onnxruntime.OnnxJavaType
+import ai.onnxruntime.OrtEnvironment
 import android.app.ActivityManager
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -88,7 +89,8 @@ class SmartLensThreadBenchmark {
         assumeTrue(args.getString("smartLensBenchmark") == "true")
         require(modes.isNotEmpty())
         Log.i(Tag, "${Build.MODEL} Android=${Build.VERSION.RELEASE} ABI=${Build.SUPPORTED_ABIS.first()} " +
-            "ORT=1.22.0 debug=${BuildConfig.DEBUG} processors=$processors thermal=${thermal()}")
+            "ORT=${OrtEnvironment.getEnvironment().version} probe=${BuildConfig.SMART_LENS_QNN_PROBE} " +
+            "processors=$processors thermal=${thermal()}")
     }
 
     @Test
@@ -269,8 +271,10 @@ class SmartLensThreadBenchmark {
                     "available=${measurement.availableProviders} nodes=${nodes.mapValues { it.value.size }} " +
                     "fallback=${measurement.fallbackReason} maxAbs=$maxAbs profile=$profile")
                 assertTrue("CPU/candidate maxAbs=$maxAbs", maxAbs <= 0.001f)
-                if (measurement.backend == SmartLensBackend.Xnnpack) {
-                    assertTrue("XNNPACK executed no nodes", "XnnpackExecutionProvider" in nodes)
+                val provider = measurement.backend.profileName
+                assertTrue("$provider executed no nodes", provider in nodes)
+                if (measurement.backend.provider == ai.onnxruntime.OrtProvider.QNN) {
+                    assertEquals("QNN probe must use one execution provider", setOf(provider), nodes.keys)
                 }
             } finally {
                 input.file.delete()
