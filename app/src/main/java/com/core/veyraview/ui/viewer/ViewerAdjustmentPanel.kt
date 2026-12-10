@@ -150,6 +150,7 @@ private enum class AdjustmentControl(
 internal fun ViewerAdjustmentPanel(
     state: ViewerAdjustmentState,
     automaticResult: Result<EnhancementResult>?,
+    loadingModel: Boolean,
     video: Boolean,
     sdr: Boolean,
     noise: NoiseReductionUi?,
@@ -160,9 +161,16 @@ internal fun ViewerAdjustmentPanel(
     var selected by remember { mutableStateOf(AdjustmentControl.Brightness) }
     val algorithmUnavailable = state.algorithm.unavailable(video, sdr)
     val analyzing = state.automatic && algorithmUnavailable == null && automaticResult == null
+    val progressLabel = if (loadingModel) R.string.viewer_adjust_loading_model else R.string.viewer_adjust_analyzing
     val autoMessage = when {
         state.automatic && algorithmUnavailable != null -> algorithmUnavailable
-        state.automatic && automaticResult?.isFailure == true -> R.string.viewer_adjust_auto_error
+        loadingModel && analyzing -> progressLabel
+        state.automatic -> when (automaticResult?.exceptionOrNull()) {
+            is SpatialModelMissing -> R.string.viewer_adjust_local_model_required
+            is SpatialVideoConstrained -> R.string.viewer_adjust_spatial_video_constrained
+            null -> null
+            else -> R.string.viewer_adjust_auto_error
+        }
         else -> null
     }
     val noiseStatus = noise?.control?.status
@@ -201,7 +209,7 @@ internal fun ViewerAdjustmentPanel(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AutoControl(state, video, sdr, analyzing)
+                    AutoControl(state, video, sdr, progressLabel.takeIf { analyzing })
                     AdjustmentControl.entries.forEach { option ->
                         val isSelected = option == selected
                         Row(
@@ -276,11 +284,11 @@ internal fun ViewerAdjustmentPanel(
 }
 
 @Composable
-private fun AutoControl(state: ViewerAdjustmentState, video: Boolean, sdr: Boolean, analyzing: Boolean) {
+private fun AutoControl(state: ViewerAdjustmentState, video: Boolean, sdr: Boolean, progressLabel: Int?) {
     var expanded by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val algorithmLabel = stringResource(R.string.viewer_adjust_algorithm)
-    val analyzingLabel = stringResource(R.string.viewer_adjust_analyzing)
+    val analyzingLabel = progressLabel?.let { stringResource(it) }
     val enabledLabel = stringResource(if (state.automatic) R.string.viewer_adjust_on else R.string.viewer_adjust_off)
     Box {
         Row(
@@ -297,14 +305,14 @@ private fun AutoControl(state: ViewerAdjustmentState, video: Boolean, sdr: Boole
                 )
                 .semantics {
                     toggleableState = ToggleableState(state.automatic)
-                    stateDescription = if (analyzing) "$enabledLabel, $analyzingLabel" else enabledLabel
+                    stateDescription = if (analyzingLabel != null) "$enabledLabel, $analyzingLabel" else enabledLabel
                 }
                 .sizeIn(minHeight = 48.dp)
                 .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (analyzing) CircularProgressIndicator(Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp)
+            if (progressLabel != null) CircularProgressIndicator(Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp)
             else AdjustmentIcon(null, if (state.automatic) Accent else SecondaryText)
             Text(stringResource(R.string.viewer_adjust_auto), style = MaterialTheme.typography.labelMedium)
         }

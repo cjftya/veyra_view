@@ -498,15 +498,24 @@ private fun ViewerPage(
         val sdr = if (item.cover.isVideo) video?.sdr == true else
             !hdr && displayedBitmap?.isEnhancementSrgb() == true && drawable is BitmapDrawable
         val unavailable = adjustments.algorithm.unavailable(item.cover.isVideo, sdr || !colorKnown)
-        val automaticResult = if (active && adjustmentAvailable) {
+        var spatialFailure by remember(item.cover, adjustments.algorithm, adjustments.automatic) {
+            mutableStateOf<Throwable?>(null)
+        }
+        val onSpatialFailure: (Throwable) -> Unit = { error ->
+            if (spatialFailure == null) viewerEnhancementFailure(error)
+            spatialFailure = error
+        }
+        val analyzed = if (active && adjustmentAvailable) {
             rememberEnhancementAnalysis(
                 uri = item.cover.uri,
                 video = video,
                 state = adjustments,
-                enabled = adjustments.automatic && unavailable == null &&
+                enabled = adjustments.automatic && unavailable == null && spatialFailure == null &&
                     (colorKnown || adjustments.algorithm == EnhancementAlgorithm.Legacy),
             )
         } else null
+        val automaticResult = spatialFailure?.let { Result.failure<EnhancementResult>(it) }
+            ?: analyzed?.result.takeUnless { adjustments.algorithm.spatial && video?.scrubbing == true }
         val originalOpacity by animateFloatAsState(
             if (preview == null || !entering && (drawable != null || video?.rendered == true)) 1f else 0f,
             animationSpec = tween(120),
@@ -557,8 +566,10 @@ private fun ViewerPage(
         val baseEffect = if (adjustment != null && !useDirectBitmap) {
             key(item.cover.uri) {
                 rememberViewerAdjustmentEffect(
-                    adjustment, hdr, adjustments.algorithm.takeIf { video != null },
+                    adjustment, hdr, adjustments.algorithm.takeIf { video != null && !it.spatial },
                     fitted.width, fitted.height,
+                    viewedVideo?.sourceFrameSize ?: photo?.let { android.util.Size(it.width, it.height) },
+                    onSpatialFailure,
                 )
             }
         } else null
@@ -683,7 +694,7 @@ private fun ViewerPage(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (Build.VERSION.SDK_INT >= 33 && useDirectBitmap && adjustment != null && !compare) {
-                        DirectViewerBitmap(directBitmap, item.name, adjustment)
+                        DirectViewerBitmap(directBitmap, item.name, adjustment, onSpatialFailure)
                     } else {
                         if (thumbnail != null && !originalVisible) ViewerBitmap(thumbnail, item.name)
                         if (drawable != null) {
@@ -769,7 +780,7 @@ private fun ViewerPage(
                 exit = slideOutVertically { it / 3 } + fadeOut(),
             ) {
                 ViewerAdjustmentPanel(
-                    adjustments, automaticResult, item.cover.isVideo, sdr || !colorKnown,
+                    adjustments, automaticResult, analyzed?.loadingModel == true, item.cover.isVideo, sdr || !colorKnown,
                     noise, onCloseAdjustment, onAdjustmentDrag, { compareOriginal = it },
                 )
             }

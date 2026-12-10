@@ -52,6 +52,7 @@
     <string name="viewer_adjust_brightness">Brightness</string>
     <string name="viewer_adjust_contrast">Contrast</string>
     <string name="viewer_adjust_gamma">Gamma</string>
+    <string name="viewer_adjust_loading_model">Loading model…</string>
     <string name="viewer_adjust_analyzing">Analyzing…</string>
     <string name="viewer_adjust_auto_error">Auto adjustment is unavailable for this media.</string>
     <string name="viewer_adjust_algorithm">Algorithm</string>
@@ -59,6 +60,10 @@
     <string name="viewer_adjust_adaptive_gamma">Adaptive Gamma</string>
     <string name="viewer_adjust_shadow_enhancement">Shadow Enhancement</string>
     <string name="viewer_adjust_local_contrast">Local Contrast</string>
+    <string name="viewer_adjust_hdrnet">HDRNet</string>
+    <string name="viewer_adjust_svdlut">SVDLUT</string>
+    <string name="viewer_adjust_local_model_required">Install the local model to use this algorithm.</string>
+    <string name="viewer_adjust_spatial_video_constrained">Spatial adjustment can’t keep up. Select AI Adaptive 3D LUT.</string>
     <string name="viewer_adjust_adaptive_lut">AI Adaptive 3D LUT</string>
     <string name="viewer_adjust_strength">Adjustment Strength</string>
     <string name="viewer_adjust_percentage">%1$d%%</string>

@@ -9,6 +9,13 @@ import com.core.veyraview.ui.viewer.adaptiveLut
 import com.core.veyraview.ui.viewer.AdjustmentRenderer
 import com.core.veyraview.ui.viewer.AdjustmentShaderKind
 import com.core.veyraview.ui.viewer.EnhancementResult
+import com.core.veyraview.ui.viewer.EnhancementAlgorithm
+import com.core.veyraview.ui.viewer.SpatialCoefficients
+import com.core.veyraview.ui.viewer.HdrGridDepth
+import com.core.veyraview.ui.viewer.HdrGridEdge
+import com.core.veyraview.ui.viewer.HdrGuideFloats
+import com.core.veyraview.ui.viewer.SvdAtlasRows
+import com.core.veyraview.ui.viewer.SvdLutEdge
 import com.core.veyraview.ui.viewer.ViewerAdjustments
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -32,6 +39,8 @@ class ViewerAdaptiveLutTest {
                     EnhancementResult(tone = ViewerAdjustments(gamma = 1.2f, shadows = 0.5f))
                 AdjustmentShaderKind.LocalContrast -> EnhancementResult(localContrast = curves)
                 AdjustmentShaderKind.Lut, AdjustmentShaderKind.LutBlend -> EnhancementResult(lut = atlas)
+                AdjustmentShaderKind.HdrNet -> hdrSpatialCoefficients().toResult()
+                AdjustmentShaderKind.SvdLut -> svdSpatialCoefficients().toResult()
             }
             AdjustmentRenderer(kind).effect(
                 ViewerAdjustments(highlights = -0.3f), 0.7f, result,
@@ -39,6 +48,50 @@ class ViewerAdaptiveLutTest {
             )
         }
     }
+
+    @Test
+    fun equalSourcePixelsReceiveDifferentSpatialCorrectionInBothRenderers() {
+        val source = Bitmap.createBitmap(96, 32, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.rgb(64, 64, 64))
+        }
+        for (coefficients in listOf(hdrSpatialCoefficients(), svdSpatialCoefficients())) {
+            val result = coefficients.toResult()
+            val renderer = com.core.veyraview.ui.viewer.ViewerBitmapRenderer(source)
+            val paint = renderer.paint(com.core.veyraview.ui.viewer.ViewerAdjustment(ViewerAdjustments.Original, result))
+            val picture = android.graphics.Picture()
+            val canvas = picture.beginRecording(source.width, source.height)
+            canvas.drawRect(0f, 0f, source.width.toFloat(), source.height.toFloat(), paint)
+            picture.endRecording()
+            val rendered = Bitmap.createBitmap(picture, source.width, source.height, Bitmap.Config.HARDWARE)
+            val rgb = rendered.copy(Bitmap.Config.ARGB_8888, false)
+            val left = android.graphics.Color.red(rgb.getPixel(12, 15))
+            val right = android.graphics.Color.red(rgb.getPixel(82, 15))
+            org.junit.Assert.assertTrue("${coefficients.algorithm}: $left vs $right", right - left > 65)
+            rgb.recycle()
+            rendered.recycle()
+            checkNotNull(result.spatial).atlas.recycle()
+        }
+        source.recycle()
+    }
+
+    private fun hdrSpatialCoefficients() = SpatialCoefficients(
+        EnhancementAlgorithm.HdrNet,
+        FloatArray(4 * HdrGridDepth * HdrGridEdge * HdrGridEdge * 3) { index ->
+            val planeLength = HdrGridDepth * HdrGridEdge * HdrGridEdge * 3
+            if (index / planeLength == 3) 0.15f + (index / 3 % HdrGridEdge) * 0.04f else 0f
+        },
+        FloatArray(HdrGuideFloats).apply { this[lastIndex] = 0.5f },
+    )
+
+    private fun svdSpatialCoefficients() = SpatialCoefficients(
+        EnhancementAlgorithm.SvdLut,
+        FloatArray(SvdAtlasRows * SvdLutEdge * 3 + 3) { index ->
+            if (index / (SvdLutEdge * 3) < 17 && index / 3 % SvdLutEdge < 17) {
+                0.15f + (index / 3 % SvdLutEdge) * 0.04f
+            } else 0f
+        },
+        null,
+    )
 
     @Test
     fun androidInferenceAndAtlasMatchPinnedPytorchCheckpoint() = runBlocking(Dispatchers.Default) {

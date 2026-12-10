@@ -107,9 +107,10 @@ class ViewerBitmapInteractionTest {
     fun autoAnalysisStatusKeepsAdjustmentControlsInPlace() {
         val state = ViewerAdjustmentState()
         val result = mutableStateOf<Result<EnhancementResult>?>(null)
+        val loading = mutableStateOf(false)
         compose.setContent {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                ViewerAdjustmentPanel(state, result.value, false, true, null, {}, {}, {})
+                ViewerAdjustmentPanel(state, result.value, loading.value, false, true, null, {}, {}, {})
             }
         }
         val slider = description(R.string.viewer_adjust_brightness)
@@ -118,6 +119,11 @@ class ViewerBitmapInteractionTest {
         text(R.string.viewer_adjust_auto).performClick()
         compose.onNode(autoAnalyzing()).assertExists()
         assertEquals(bounds, slider.fetchSemanticsNode().boundsInRoot)
+
+        compose.runOnIdle { loading.value = true }
+        text(R.string.viewer_adjust_loading_model).assertExists()
+        assertEquals(bounds, slider.fetchSemanticsNode().boundsInRoot)
+        compose.runOnIdle { loading.value = false }
 
         compose.runOnIdle { result.value = Result.success(EnhancementResult()) }
         compose.onNode(autoAnalyzing()).assertDoesNotExist()

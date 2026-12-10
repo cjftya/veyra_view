@@ -23,6 +23,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -31,6 +33,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 internal data class EnhancementCacheKey(val uri: Uri, val algorithm: EnhancementAlgorithm, val positionMs: Long?)
+
+internal data class ViewerEnhancementAnalysis(val result: Result<EnhancementResult>?, val loadingModel: Boolean)
 
 internal data class AnalyzedEnhancement(val result: EnhancementResult, val histogram: IntArray)
 
@@ -45,16 +49,50 @@ internal fun rememberEnhancementAnalysis(
     video: ViewerVideoState?,
     state: ViewerAdjustmentState,
     enabled: Boolean,
-): Result<EnhancementResult>? {
+): ViewerEnhancementAnalysis? {
     if (Build.VERSION.SDK_INT < 33) return null
     val context = LocalContext.current.applicationContext
-    val lifecycle = LocalView.current.findViewTreeLifecycleOwner()?.lifecycle ?: return null
+    val view = LocalView.current
+    val lifecycle = view.findViewTreeLifecycleOwner()?.lifecycle ?: return null
+    val window = view.context.activity()?.window
     val algorithm = state.algorithm
-    var output by remember(uri, algorithm, enabled) { mutableStateOf<Result<EnhancementResult>?>(null) }
+    var output by remember(uri, algorithm, enabled, video) { mutableStateOf<Result<EnhancementResult>?>(null) }
+    var loadingModel by remember(uri, algorithm, enabled, video) { mutableStateOf(algorithm.spatial && enabled) }
+    var publishedPosition by remember(uri, algorithm, enabled, video) { mutableStateOf<VideoAnalysisPosition?>(null) }
     LaunchedEffect(uri, algorithm, enabled, video, lifecycle) {
         if (!enabled) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            if (video == null) {
+            if (algorithm.spatial) {
+                try {
+                    publishedPosition = null
+                    loadingModel = true
+                    val prepared = analysisResult {
+                        withContext(Dispatchers.Default) { prepareSpatialModel(context, algorithm) }
+                    }
+                    loadingModel = false
+                    val failure = prepared.exceptionOrNull()
+                    if (failure != null) {
+                        output = Result.failure(failure)
+                    } else if (video == null) {
+                        output = analysisResult {
+                            withContext(imageAnalysisDispatcher) { analyzeImage(context, uri, algorithm).result }
+                        }
+                    } else {
+                        snapshotFlow { video.analysisPosition }.collectLatest { position ->
+                            output = null
+                            publishedPosition = position
+                            val result = analysisResult {
+                                analyzeSpatialVideo(context, video, position, algorithm, window) { output = it }
+                            }
+                            result.exceptionOrNull()?.let { output = Result.failure(it) }
+                        }
+                    }
+                    awaitCancellation()
+                } finally {
+                    output = null
+                    withContext(NonCancellable + Dispatchers.Default) { releaseSpatialModelOnStop(algorithm) }
+                }
+            } else if (video == null) {
                 output = analysisResult {
                     val key = EnhancementCacheKey(uri, algorithm, null)
                     val previous = state.analysisCache.get(key)
@@ -116,14 +154,20 @@ internal fun rememberEnhancementAnalysis(
             }
         }
     }
-    return output
+    val current = output.takeUnless {
+        algorithm.spatial && video != null && publishedPosition != null && publishedPosition != video.analysisPosition
+    }
+    return ViewerEnhancementAnalysis(current, loadingModel)
 }
 
-private suspend fun <T> analysisResult(analyze: suspend () -> T): Result<T> = try {
+internal suspend fun <T> analysisResult(analyze: suspend () -> T): Result<T> = try {
     Result.success(analyze())
 } catch (error: CancellationException) {
     throw error
 } catch (error: Exception) {
+    viewerEnhancementFailure(error)
+    Result.failure(error)
+} catch (error: OutOfMemoryError) {
     viewerEnhancementFailure(error)
     Result.failure(error)
 } catch (error: LinkageError) {
@@ -134,8 +178,9 @@ private suspend fun <T> analysisResult(analyze: suspend () -> T): Result<T> = tr
 @RequiresApi(33)
 private suspend fun analyzeImage(context: Context, uri: Uri, algorithm: EnhancementAlgorithm): AnalyzedEnhancement {
     val sample = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
-        if (algorithm == EnhancementAlgorithm.AdaptiveLut) {
-            decoder.setTargetSize(AdaptiveLutInputSize, AdaptiveLutInputSize)
+        if (algorithm == EnhancementAlgorithm.AdaptiveLut || algorithm.spatial) {
+            val edge = if (algorithm.spatial) SpatialInputSize else AdaptiveLutInputSize
+            decoder.setTargetSize(edge, edge)
         } else {
             val scale = minOf(1f, SampleSize.toFloat() / maxOf(info.size.width, info.size.height))
             decoder.setTargetSize(
@@ -185,10 +230,11 @@ private suspend fun analyzeSample(
         EnhancementAlgorithm.ShadowEnhancement -> EnhancementResult(tone = ViewerAdjustments(shadows = shadowEnhancement(histogram)))
         EnhancementAlgorithm.LocalContrast -> EnhancementResult(localContrast = localContrastLut(pixels, width, height))
         EnhancementAlgorithm.AdaptiveLut -> EnhancementResult(lut = adaptiveLut(context, pixels))
+        EnhancementAlgorithm.HdrNet, EnhancementAlgorithm.SvdLut -> spatialCoefficients(context, algorithm, pixels).toResult()
     }
     AnalyzedEnhancement(result, histogram)
 }
 
-private fun Bitmap.pixels(): IntArray = IntArray(width * height).also {
+internal fun Bitmap.pixels(): IntArray = IntArray(width * height).also {
     getPixels(it, 0, width, 0, 0, width, height)
 }

@@ -70,6 +70,14 @@ internal fun ViewerAdjustmentState.rememberDisplayedAdjustment(
     result: EnhancementResult?,
 ): ViewerAdjustment {
     val target = result.takeIf { automatic }
+    if (algorithm.spatial) {
+        // A seek, cut or large movement invalidates the previous coordinate-dependent result.
+        val opacity = remember(cover, algorithm, target == null) { Animatable(0f) }
+        LaunchedEffect(opacity) {
+            if (target != null) opacity.animateTo(1f, tween(150, easing = FastOutSlowInEasing))
+        }
+        return effective(target, strength * opacity.value)
+    }
     val opacity = remember(cover) { Animatable(0f) }
     var displayed by remember(cover) { mutableStateOf<EnhancementResult?>(null) }
     var lastStrength by remember(cover) { mutableFloatStateOf(strength) }
@@ -93,6 +101,8 @@ internal fun rememberViewerAdjustmentEffect(
     transitionKey: Any?,
     width: Float,
     height: Float,
+    sourceSize: android.util.Size? = null,
+    onSpatialFailure: (Throwable) -> Unit = {},
 ): RenderEffect? {
     if (Build.VERSION.SDK_INT < 33) return null
     val result = values.auto
@@ -117,31 +127,55 @@ internal fun rememberViewerAdjustmentEffect(
     val fraction = if (from != null) blend.value else 1f
     if (!values.hasEffect(auto, from)) return null
     val kind = adjustmentShaderKind(hdr, auto, from)
-    val renderers = remember { mutableMapOf<AdjustmentShaderKind, AdjustmentRenderer>() }
-    val renderer = renderers.getOrPut(kind) { AdjustmentRenderer(kind) }
-    return remember(renderer, values.manual, values.strength, auto, from, fraction, width, height) {
-        renderer.effect(values.manual, values.strength, auto, from, fraction, width, height)
+    val renderer = remember(kind) { adjustmentRenderAttempt(auto?.spatial) { AdjustmentRenderer(kind) } }
+    val effect = remember(renderer, values.manual, values.strength, auto, from, fraction, width, height, sourceSize) {
+        renderer.mapCatchingSpatial(auto?.spatial) {
+            it.effect(values.manual, values.strength, auto, from, fraction, width, height, sourceSize)
+        }
     }
+    effect.exceptionOrNull()?.let { error -> SideEffect { onSpatialFailure(error) } }
+    return effect.getOrNull()
 }
 
 internal fun ViewerAdjustment.hasEffect(auto: EnhancementResult? = this.auto, from: EnhancementResult? = null) =
     (auto != null && auto != EnhancementResult()) || from != null || manual != ViewerAdjustments.Original
 
-internal fun adjustmentShaderKind(hdr: Boolean, auto: EnhancementResult?, from: EnhancementResult? = null) = when {
+internal fun adjustmentShaderKind(
+    hdr: Boolean,
+    auto: EnhancementResult?,
+    from: EnhancementResult? = null,
+): AdjustmentShaderKind = when {
     hdr -> AdjustmentShaderKind.Hdr
+    auto?.spatial?.algorithm == EnhancementAlgorithm.HdrNet -> AdjustmentShaderKind.HdrNet
+    auto?.spatial?.algorithm == EnhancementAlgorithm.SvdLut -> AdjustmentShaderKind.SvdLut
     auto?.lut != null && from?.lut != null -> AdjustmentShaderKind.LutBlend
     auto?.lut != null -> AdjustmentShaderKind.Lut
     auto?.localContrast != null -> AdjustmentShaderKind.LocalContrast
     else -> AdjustmentShaderKind.Sdr
 }
 
-internal enum class AdjustmentShaderKind { Sdr, Hdr, LocalContrast, Lut, LutBlend }
+internal enum class AdjustmentShaderKind { Sdr, Hdr, LocalContrast, Lut, LutBlend, HdrNet, SvdLut }
+
+internal inline fun <T> adjustmentRenderAttempt(spatial: SpatialEnhancement?, render: () -> T): Result<T> = try {
+    Result.success(render())
+} catch (error: RuntimeException) {
+    if (spatial == null) throw error
+    Result.failure(error)
+} catch (error: OutOfMemoryError) {
+    if (spatial == null) throw error
+    Result.failure(error)
+}
+
+private inline fun <T, R> Result<T>.mapCatchingSpatial(spatial: SpatialEnhancement?, render: (T) -> R): Result<R> =
+    fold({ value -> adjustmentRenderAttempt(spatial) { render(value) } }, { Result.failure(it) })
 
 @RequiresApi(33)
 internal class AdjustmentRenderer(private val kind: AdjustmentShaderKind) {
-    private val shader = RuntimeShader(
+    private val shader: RuntimeShader = RuntimeShader(
         CommonShader + when (kind) {
             AdjustmentShaderKind.Hdr -> HdrShader
+            AdjustmentShaderKind.HdrNet -> HdrNetShader + sdrShader("vec3 corrected = applyHdrNet(rgb, xy);")
+            AdjustmentShaderKind.SvdLut -> SvdLutShader + sdrShader("vec3 corrected = applySvdLut(rgb, xy);")
             AdjustmentShaderKind.LocalContrast -> LocalContrastShader + sdrShader(
                 "vec3 corrected = rescale(rgb, localTone(luminance(rgb), xy));",
             )
@@ -159,6 +193,7 @@ internal class AdjustmentRenderer(private val kind: AdjustmentShaderKind) {
     )
     private var atlas: Bitmap? = null
     private var oldAtlas: Bitmap? = null
+    private var guide: FloatArray? = null
 
     fun effect(
         manual: ViewerAdjustments,
@@ -168,8 +203,9 @@ internal class AdjustmentRenderer(private val kind: AdjustmentShaderKind) {
         fraction: Float,
         width: Float,
         height: Float,
+        sourceSize: android.util.Size? = null,
     ): RenderEffect {
-        updateUniforms(manual, strength, auto, from, fraction, width, height)
+        updateUniforms(manual, strength, auto, from, fraction, width, height, sourceSize)
         return android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "source").asComposeRenderEffect()
     }
 
@@ -190,6 +226,7 @@ internal class AdjustmentRenderer(private val kind: AdjustmentShaderKind) {
         fraction: Float,
         width: Float,
         height: Float,
+        sourceSize: android.util.Size? = null,
     ) {
         val tone = auto?.tone ?: ViewerAdjustments.Original
         val old = from?.tone ?: tone
@@ -203,6 +240,26 @@ internal class AdjustmentRenderer(private val kind: AdjustmentShaderKind) {
                     lerp(old.contrast, tone.contrast, fraction), lerp(old.gamma, tone.gamma, fraction),
                 )
                 shader.setFloatUniform("autoZones", lerp(old.shadows, tone.shadows, fraction), tone.highlights)
+            }
+            AdjustmentShaderKind.HdrNet, AdjustmentShaderKind.SvdLut -> {
+                val spatial = checkNotNull(auto?.spatial)
+                bindAtlas("spatialAtlas", spatial.atlas)
+                shader.setFloatUniform("mediaSize", width.coerceAtLeast(1f), height.coerceAtLeast(1f))
+                if (kind == AdjustmentShaderKind.HdrNet) {
+                    val parameters = spatial.parameters
+                    if (guide !== parameters) {
+                        shader.setFloatUniform("guideCcm", parameters.copyOfRange(0, 12))
+                        shader.setFloatUniform("guideShifts", parameters.copyOfRange(12, 60))
+                        shader.setFloatUniform("guideSlopes", parameters.copyOfRange(60, 108))
+                        shader.setFloatUniform("guideMix", parameters.copyOfRange(108, 112))
+                        guide = parameters
+                    }
+                } else {
+                    shader.setFloatUniform(
+                        "spatialSourceSize", sourceSize?.width?.toFloat() ?: width, sourceSize?.height?.toFloat() ?: height,
+                    )
+                    shader.setFloatUniform("svdBias", spatial.parameters)
+                }
             }
             AdjustmentShaderKind.LocalContrast -> {
                 bindAtlas("curves", checkNotNull(auto?.localContrast))

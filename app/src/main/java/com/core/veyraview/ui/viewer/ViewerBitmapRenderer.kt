@@ -9,6 +9,7 @@ import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
@@ -22,9 +23,18 @@ import kotlin.math.roundToInt
 
 @Composable
 @RequiresApi(33)
-internal fun DirectViewerBitmap(bitmap: Bitmap, name: String, adjustment: ViewerAdjustment) {
+internal fun DirectViewerBitmap(
+    bitmap: Bitmap,
+    name: String,
+    adjustment: ViewerAdjustment,
+    onSpatialFailure: (Throwable) -> Unit = {},
+) {
     val renderer = remember(bitmap) { ViewerBitmapRenderer(bitmap) }
-    val paint = remember(renderer, adjustment) { renderer.paint(adjustment) }
+    val attempt = remember(renderer, adjustment) {
+        adjustmentRenderAttempt(adjustment.auto?.spatial) { renderer.paint(adjustment) }
+    }
+    attempt.exceptionOrNull()?.let { error -> SideEffect { onSpatialFailure(error) } }
+    val paint = attempt.getOrElse { renderer.paint(adjustment.copy(auto = null)) }
     Canvas(Modifier.fillMaxSize().semantics {
         contentDescription = name
         role = Role.Image
@@ -39,12 +49,21 @@ internal class ViewerBitmapRenderer(private val bitmap: Bitmap) {
         setFilterMode(BitmapShader.FILTER_MODE_LINEAR)
     }
     private val original = Paint().apply { shader = source }
-    private val adjustments = mutableMapOf<AdjustmentShaderKind, AdjustmentRenderer>()
+    private var adjustmentKind: AdjustmentShaderKind? = null
+    private var adjustmentRenderer: AdjustmentRenderer? = null
 
     fun paint(values: ViewerAdjustment): Paint {
-        if (!values.hasEffect()) return original
+        if (!values.hasEffect()) {
+            adjustmentRenderer = null
+            adjustmentKind = null
+            return original
+        }
         val kind = adjustmentShaderKind(hdr = false, auto = values.auto)
-        val renderer = adjustments.getOrPut(kind) { AdjustmentRenderer(kind).apply { setBitmapSource(source) } }
+        val renderer = adjustmentRenderer?.takeIf { adjustmentKind == kind }
+            ?: AdjustmentRenderer(kind).apply { setBitmapSource(source) }.also {
+                adjustmentKind = kind
+                adjustmentRenderer = it
+            }
         // Each uniform update yields a new Paint so Compose records a new draw command.
         return Paint().apply { shader = renderer.bitmapShader(values, bitmap.width, bitmap.height) }
     }

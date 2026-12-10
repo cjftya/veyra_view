@@ -1,0 +1,9 @@
+SVDLUT — Lightweight and Fast Real-Time Image Enhancement via Decomposition
+of the Spatial-Aware Lookup Tables, ICCV 2025.
+Authors: Wontae Kim, Keuntek Lee, Nam Ik Cho
+Upstream: https://github.com/WontaeaeKim/SVDLUT/tree/4759030cb6a51641a97f4031f56bc21e032e5cea
+
+Veyra View exports the FiveK sRGB coefficient generators, folds linear weights
+into the two-dimensional LUTs and grids, and ports sampling to AGSL. Spatial
+coordinates use floating-point division as described in the paper. The app
+package contains no SVDLUT checkpoint.

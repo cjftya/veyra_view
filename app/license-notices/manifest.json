@@ -38,6 +38,50 @@
         {"type": "NOTICE", "path": "adaptive_lut/NOTICE"}
       ],
       "review": "VERIFIED: The author confirmed Apache licensing for the repository after both exact sRGB weight blobs were published in it. The app distributes the converted weights with Apache-2.0 and conversion notices, without the upstream training images."
+    },
+    {
+      "id": "hdrnet-source",
+      "category": "OTHER",
+      "displayName": "HDRNet",
+      "upstreamName": "HDRNet",
+      "revision": "e9a5bf59a232ee7562d02a6cf4dc5cef6191b6c6",
+      "license": "Apache-2.0 (Apache License 2.0)",
+      "sources": [
+        "https://github.com/google/hdrnet/tree/e9a5bf59a232ee7562d02a6cf4dc5cef6191b6c6"
+      ],
+      "documents": [
+        {
+          "type": "LICENSE",
+          "path": "spatial_enhancement/hdrnet.LICENSE"
+        },
+        {
+          "type": "NOTICE",
+          "path": "spatial_enhancement/hdrnet.NOTICE"
+        }
+      ],
+      "review": "VERIFIED: Apache-2.0 source adaptation with license and modification notice. No checkpoint or converted model is bundled."
+    },
+    {
+      "id": "svdlut-source",
+      "category": "OTHER",
+      "displayName": "SVDLUT",
+      "upstreamName": "SVDLUT",
+      "revision": "4759030cb6a51641a97f4031f56bc21e032e5cea",
+      "license": "Apache-2.0 (Apache License 2.0)",
+      "sources": [
+        "https://github.com/WontaeaeKim/SVDLUT/tree/4759030cb6a51641a97f4031f56bc21e032e5cea"
+      ],
+      "documents": [
+        {
+          "type": "LICENSE",
+          "path": "spatial_enhancement/svdlut.LICENSE"
+        },
+        {
+          "type": "NOTICE",
+          "path": "spatial_enhancement/svdlut.NOTICE"
+        }
+      ],
+      "review": "VERIFIED: Apache-2.0 source adaptation with license and modification notice. No checkpoint or converted model is bundled."
     }
   ],
   "libraries": [

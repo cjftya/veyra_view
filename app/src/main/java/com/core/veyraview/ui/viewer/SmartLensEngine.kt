@@ -75,6 +75,7 @@ internal suspend fun runSmartLens(
             ) ?: throw SmartLensResourcesUnavailable()
             timing?.intraOpThreads = threads
             releaseAdaptiveLutSession()
+            releaseSpatialModel()
             progress(SmartLensStatus.Preparing)
             timing.measure(SmartLensStage.OpenSource, openSource).use { source ->
                 val plan = smartLensPlan(source.width, source.height, display, model.edge, model.halo, model.scale)

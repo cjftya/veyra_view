@@ -1,0 +1,7 @@
+HDRNet — Deep Bilateral Learning for Real-Time Image Enhancements
+Copyright 2016 Google Inc.
+Upstream: https://github.com/google/hdrnet/tree/e9a5bf59a232ee7562d02a6cf4dc5cef6191b6c6
+Authors: Michael Gharbi, Jiawen Chen, Jonathan T. Barron, Samuel W. Hasinoff, Fredo Durand.
+
+Veyra View ports the bilateral slicing and affine transform to AGSL and adds
+a coefficient-only checkpoint exporter. The app package contains no HDRNet checkpoint.

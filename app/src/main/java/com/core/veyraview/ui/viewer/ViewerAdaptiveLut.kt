@@ -28,6 +28,7 @@ private var model: AdaptiveLutModel? = null
 internal suspend fun adaptiveLut(context: Context, pixels: IntArray): Bitmap = viewerInferenceLock.withLock {
     currentCoroutineContext().ensureActive()
     releaseSmartLensInference()
+    releaseSpatialModel()
     val engine = model ?: measureEnhancement("ai_init") {
         AdaptiveLutModel(context).also { model = it }
     }

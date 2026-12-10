@@ -17,3 +17,8 @@ output-metadata.json
 *.keystore
 google-services.json
 *.hprof
+
+# Locally converted spatial enhancement models
+hdrnet.onnx
+hdrnet-guide.f32
+svdlut.onnx
