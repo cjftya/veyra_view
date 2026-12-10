@@ -127,7 +127,7 @@ internal fun rememberViewerAdjustmentEffect(
     val fraction = if (from != null) blend.value else 1f
     if (!values.hasEffect(auto, from)) return null
     val kind = adjustmentShaderKind(hdr, auto, from)
-    val renderer = remember(kind) { adjustmentRenderAttempt(auto?.spatial) { AdjustmentRenderer(kind) } }
+    val renderer = remember(kind) { adjustmentRenderAttempt(auto?.spatial != null) { AdjustmentRenderer(kind) } }
     val effect = remember(renderer, values.manual, values.strength, auto, from, fraction, width, height, sourceSize) {
         renderer.mapCatchingSpatial(auto?.spatial) {
             it.effect(values.manual, values.strength, auto, from, fraction, width, height, sourceSize)
@@ -156,41 +156,25 @@ internal fun adjustmentShaderKind(
 
 internal enum class AdjustmentShaderKind { Sdr, Hdr, LocalContrast, Lut, LutBlend, HdrNet, SvdLut }
 
-internal inline fun <T> adjustmentRenderAttempt(spatial: SpatialEnhancement?, render: () -> T): Result<T> = try {
+internal inline fun <T> adjustmentRenderAttempt(canFallback: Boolean, render: () -> T): Result<T> = try {
     Result.success(render())
 } catch (error: RuntimeException) {
-    if (spatial == null) throw error
+    if (!canFallback) throw error
     Result.failure(error)
 } catch (error: OutOfMemoryError) {
-    if (spatial == null) throw error
+    if (!canFallback) throw error
     Result.failure(error)
 }
 
 private inline fun <T, R> Result<T>.mapCatchingSpatial(spatial: SpatialEnhancement?, render: (T) -> R): Result<R> =
-    fold({ value -> adjustmentRenderAttempt(spatial) { render(value) } }, { Result.failure(it) })
+    fold({ value -> adjustmentRenderAttempt(spatial != null) { render(value) } }, { Result.failure(it) })
 
 @RequiresApi(33)
-internal class AdjustmentRenderer(private val kind: AdjustmentShaderKind) {
-    private val shader: RuntimeShader = RuntimeShader(
-        CommonShader + when (kind) {
-            AdjustmentShaderKind.Hdr -> HdrShader
-            AdjustmentShaderKind.HdrNet -> HdrNetShader + sdrShader("vec3 corrected = applyHdrNet(rgb, xy);")
-            AdjustmentShaderKind.SvdLut -> SvdLutShader + sdrShader("vec3 corrected = applySvdLut(rgb, xy);")
-            AdjustmentShaderKind.LocalContrast -> LocalContrastShader + sdrShader(
-                "vec3 corrected = rescale(rgb, localTone(luminance(rgb), xy));",
-            )
-            AdjustmentShaderKind.Lut -> lutShader("lut", "applyLut") + sdrShader(
-                "vec3 corrected = applyLut(rgb);",
-            )
-            AdjustmentShaderKind.LutBlend -> lutShader("lut", "applyLut") +
-                lutShader("oldLut", "applyOldLut") + "uniform float blend;" + sdrShader(
-                "vec3 corrected = mix(applyOldLut(rgb), applyLut(rgb), blend);",
-            )
-            AdjustmentShaderKind.Sdr -> AutoToneUniforms + sdrShader(
-                "vec3 corrected = sdrTone(rgb, autoTone, autoZones);",
-            )
-        },
-    )
+internal class AdjustmentRenderer(
+    private val kind: AdjustmentShaderKind,
+    private val hdrPhoto: HdrPhotoSource? = null,
+) {
+    private val shader: RuntimeShader = RuntimeShader(adjustmentShaderSource(kind, hdrPhoto != null))
     private var atlas: Bitmap? = null
     private var oldAtlas: Bitmap? = null
     private var guide: FloatArray? = null
@@ -211,6 +195,11 @@ internal class AdjustmentRenderer(private val kind: AdjustmentShaderKind) {
 
     fun setBitmapSource(source: BitmapShader) {
         shader.setInputShader("source", source)
+        hdrPhoto?.let {
+            if (it.baseMode > 0f) shader.setInputBuffer("sdrBase", source)
+            else shader.setInputShader("sdrBase", source)
+            shader.setFloatUniform("hdrBaseMode", it.baseMode)
+        }
     }
 
     fun bitmapShader(values: ViewerAdjustment, width: Int, height: Int): Shader {
@@ -324,6 +313,30 @@ private const val CommonShader = """
     }
 """
 
+private fun adjustmentShaderSource(kind: AdjustmentShaderKind, hdrPhoto: Boolean): String {
+    fun output(automatic: String, hdrAutomatic: String = automatic) =
+        if (hdrPhoto) HdrToneFunctions + hdrPhotoShader(hdrAutomatic) else sdrShader(automatic)
+
+    return CommonShader + SrgbTransferShader + when (kind) {
+        AdjustmentShaderKind.Hdr -> HdrShader
+        AdjustmentShaderKind.HdrNet -> HdrNetShader + output("vec3 corrected = applyHdrNet(rgb, xy);")
+        AdjustmentShaderKind.SvdLut -> SvdLutShader + output("vec3 corrected = applySvdLut(rgb, xy);")
+        AdjustmentShaderKind.LocalContrast -> LocalContrastShader + output(
+            "vec3 corrected = rescale(rgb, localTone(luminance(rgb), xy));",
+            "vec3 corrected = spatialDecode(rescale(encoded, localTone(luminance(encoded), xy)));",
+        )
+        AdjustmentShaderKind.Lut -> lutShader("lut", "applyLut") + output("vec3 corrected = applyLut(rgb);")
+        AdjustmentShaderKind.LutBlend -> lutShader("lut", "applyLut") +
+            lutShader("oldLut", "applyOldLut") + "uniform float blend;" + output(
+                "vec3 corrected = mix(applyOldLut(rgb), applyLut(rgb), blend);",
+            )
+        AdjustmentShaderKind.Sdr -> AutoToneUniforms + output(
+            "vec3 corrected = sdrTone(rgb, autoTone, autoZones);",
+            "vec3 corrected = spatialDecode(sdrTone(encoded, autoTone, autoZones));",
+        )
+    }
+}
+
 private fun sdrShader(automatic: String) = """
     half4 main(float2 xy) {
         half4 pixel = source.eval(xy);
@@ -361,20 +374,14 @@ private fun lutShader(atlas: String, sample: String) = """
     uniform shader $atlas;
 
     float3 $sample(float3 rgb) {
-        // Work in encoded sRGB even when the destination uses another working space.
-        float3 linear = toLinearSrgb(rgb);
-        float3 srgb = mix(1.055 * pow(max(linear, 0.0), float3(1.0 / 2.4)) - 0.055,
-                          linear * 12.92, step(linear, float3(0.0031308)));
+        float3 srgb = spatialEncode(rgb);
         // Match the reference interpolation's binsize of 1.0001 / 32.
         float3 cell = clamp(srgb, 0.0, 1.0) * (32.0 / 1.0001);
         float b = floor(cell.b);
         float2 rg = cell.rg + 0.5;
         float3 first = $atlas.eval(rg + float2(0.0, b * 33.0)).rgb;
         float3 second = $atlas.eval(rg + float2(0.0, (b + 1.0) * 33.0)).rgb;
-        float3 mapped = clamp(mix(first, second, fract(cell.b)), 0.0, 1.0);
-        float3 decoded = mix(pow((mapped + 0.055) / 1.055, float3(2.4)),
-                             mapped / 12.92, step(mapped, float3(0.04045)));
-        return fromLinearSrgb(decoded);
+        return spatialDecode(mix(first, second, fract(cell.b)));
     }
 """
 
@@ -384,7 +391,7 @@ private const val AutoToneUniforms = """
 """
 
 // Extend the curve with its matching slope beyond SDR white, retaining HDR color ratios.
-private const val HdrShader = AutoToneUniforms + """
+private const val HdrToneFunctions = """
     float3 hdrTone(float3 linear, float3 tone, float2 levels) {
         float y = max(luminance(linear), 0.0);
         float pivoted = max((y - 0.18) * tone.y + 0.18 + tone.x * 0.25, 0.0);
@@ -394,6 +401,9 @@ private const val HdrShader = AutoToneUniforms + """
         return y > 0.0001 ? linear * (adjusted / y) : float3(adjusted);
     }
 
+"""
+
+private const val HdrShader = AutoToneUniforms + HdrToneFunctions + """
     half4 main(float2 xy) {
         half4 pixel = source.eval(xy);
         if (pixel.a <= 0.0) return half4(0.0);

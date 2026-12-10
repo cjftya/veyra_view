@@ -32,7 +32,12 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
-internal data class EnhancementCacheKey(val uri: Uri, val algorithm: EnhancementAlgorithm, val positionMs: Long?)
+internal data class EnhancementCacheKey(
+    val uri: Uri,
+    val algorithm: EnhancementAlgorithm,
+    val positionMs: Long?,
+    val hdrPhoto: HdrPhotoSource? = null,
+)
 
 internal data class ViewerEnhancementAnalysis(val result: Result<EnhancementResult>?, val loadingModel: Boolean)
 
@@ -49,6 +54,7 @@ internal fun rememberEnhancementAnalysis(
     video: ViewerVideoState?,
     state: ViewerAdjustmentState,
     enabled: Boolean,
+    hdrPhoto: HdrPhotoSource? = null,
 ): ViewerEnhancementAnalysis? {
     if (Build.VERSION.SDK_INT < 33) return null
     val context = LocalContext.current.applicationContext
@@ -56,10 +62,10 @@ internal fun rememberEnhancementAnalysis(
     val lifecycle = view.findViewTreeLifecycleOwner()?.lifecycle ?: return null
     val window = view.context.activity()?.window
     val algorithm = state.algorithm
-    var output by remember(uri, algorithm, enabled, video) { mutableStateOf<Result<EnhancementResult>?>(null) }
-    var loadingModel by remember(uri, algorithm, enabled, video) { mutableStateOf(algorithm.spatial && enabled) }
-    var publishedPosition by remember(uri, algorithm, enabled, video) { mutableStateOf<VideoAnalysisPosition?>(null) }
-    LaunchedEffect(uri, algorithm, enabled, video, lifecycle) {
+    var output by remember(uri, algorithm, enabled, video, hdrPhoto) { mutableStateOf<Result<EnhancementResult>?>(null) }
+    var loadingModel by remember(uri, algorithm, enabled, video, hdrPhoto) { mutableStateOf(algorithm.spatial && enabled) }
+    var publishedPosition by remember(uri, algorithm, enabled, video, hdrPhoto) { mutableStateOf<VideoAnalysisPosition?>(null) }
+    LaunchedEffect(uri, algorithm, enabled, video, hdrPhoto, lifecycle) {
         if (!enabled) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             if (algorithm.spatial) {
@@ -75,7 +81,7 @@ internal fun rememberEnhancementAnalysis(
                         output = Result.failure(failure)
                     } else if (video == null) {
                         output = analysisResult {
-                            withContext(imageAnalysisDispatcher) { analyzeImage(context, uri, algorithm).result }
+                            withContext(imageAnalysisDispatcher) { analyzeImage(context, uri, algorithm, hdrPhoto).result }
                         }
                     } else {
                         snapshotFlow { video.analysisPosition }.collectLatest { position ->
@@ -94,9 +100,9 @@ internal fun rememberEnhancementAnalysis(
                 }
             } else if (video == null) {
                 output = analysisResult {
-                    val key = EnhancementCacheKey(uri, algorithm, null)
+                    val key = EnhancementCacheKey(uri, algorithm, null, hdrPhoto)
                     val previous = state.analysisCache.get(key)
-                    val update = previous ?: withContext(imageAnalysisDispatcher) { analyzeImage(context, uri, algorithm) }
+                    val update = previous ?: withContext(imageAnalysisDispatcher) { analyzeImage(context, uri, algorithm, hdrPhoto) }
                     currentCoroutineContext().ensureActive()
                     if (previous == null) state.analysisCache.put(key, update)
                     update.result
@@ -176,7 +182,14 @@ internal suspend fun <T> analysisResult(analyze: suspend () -> T): Result<T> = t
 }
 
 @RequiresApi(33)
-private suspend fun analyzeImage(context: Context, uri: Uri, algorithm: EnhancementAlgorithm): AnalyzedEnhancement {
+private suspend fun analyzeImage(
+    context: Context,
+    uri: Uri,
+    algorithm: EnhancementAlgorithm,
+    hdrPhoto: HdrPhotoSource?,
+): AnalyzedEnhancement {
+    val nativeHdr = hdrPhoto == HdrPhotoSource.Native
+    val sampleColor = ColorSpace.get(if (nativeHdr) ColorSpace.Named.LINEAR_EXTENDED_SRGB else ColorSpace.Named.SRGB)
     val sample = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
         if (algorithm == EnhancementAlgorithm.AdaptiveLut || algorithm.spatial) {
             val edge = if (algorithm.spatial) SpatialInputSize else AdaptiveLutInputSize
@@ -189,10 +202,12 @@ private suspend fun analyzeImage(context: Context, uri: Uri, algorithm: Enhancem
             )
         }
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+        decoder.setTargetColorSpace(sampleColor)
     }
     return try {
-        analyzeSample(context, algorithm, sample)
+        if (Build.VERSION.SDK_INT >= 34 && sample.hasGainmap()) sample.gainmap = null
+        val pixels = if (nativeHdr) sample.hdrPixels(sampleColor) else sample.pixels()
+        analyzeSample(context, algorithm, sample.width, sample.height, pixels)
     } finally {
         sample.recycle()
     }
@@ -207,7 +222,7 @@ private suspend fun analyzeVideo(
     val size = if (algorithm == EnhancementAlgorithm.AdaptiveLut) AdaptiveLutInputSize else SampleSize
     val bitmap = video.sampleBitmap(size) ?: error("Video frame unavailable")
     return try {
-        withContext(Dispatchers.Default) { analyzeSample(context, algorithm, bitmap) }
+        withContext(Dispatchers.Default) { analyzeSample(context, algorithm, bitmap.width, bitmap.height, bitmap.pixels()) }
     } finally {
         bitmap.recycle()
     }
@@ -217,11 +232,10 @@ private suspend fun analyzeVideo(
 private suspend fun analyzeSample(
     context: Context,
     algorithm: EnhancementAlgorithm,
-    bitmap: Bitmap,
+    width: Int,
+    height: Int,
+    pixels: IntArray,
 ): AnalyzedEnhancement = measureEnhancement("analysis_${algorithm.name}") {
-    val width = bitmap.width
-    val height = bitmap.height
-    val pixels = bitmap.pixels()
     val histogram = pixels.luminanceHistogram()
     currentCoroutineContext().ensureActive()
     val result = when (algorithm) {
@@ -237,4 +251,10 @@ private suspend fun analyzeSample(
 
 internal fun Bitmap.pixels(): IntArray = IntArray(width * height).also {
     getPixels(it, 0, width, 0, 0, width, height)
+}
+
+@RequiresApi(26)
+private fun Bitmap.hdrPixels(linearSrgb: ColorSpace): IntArray = IntArray(width * height) { index ->
+    val color = getColor(index % width, index / width).convert(linearSrgb)
+    hdrAnalysisPixel(color.red(), color.green(), color.blue(), color.alpha())
 }

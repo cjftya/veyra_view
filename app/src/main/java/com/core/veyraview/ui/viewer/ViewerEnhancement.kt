@@ -20,8 +20,8 @@ internal enum class EnhancementAlgorithm(val label: Int) {
 
     val spatial get() = this == HdrNet || this == SvdLut
 
-    fun unavailable(video: Boolean, sdr: Boolean): Int? = when {
-        this != Legacy && !sdr -> R.string.viewer_adjust_sdr_only
+    fun unavailable(video: Boolean, compatibleColor: Boolean): Int? = when {
+        this != Legacy && !compatibleColor -> R.string.viewer_adjust_sdr_only
         this == LocalContrast && video -> R.string.viewer_adjust_image_only
         else -> null
     }

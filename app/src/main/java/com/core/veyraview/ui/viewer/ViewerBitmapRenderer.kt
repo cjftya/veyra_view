@@ -28,13 +28,16 @@ internal fun DirectViewerBitmap(
     name: String,
     adjustment: ViewerAdjustment,
     onSpatialFailure: (Throwable) -> Unit = {},
+    hdrPhoto: HdrPhotoSource? = null,
 ) {
-    val renderer = remember(bitmap) { ViewerBitmapRenderer(bitmap) }
+    val renderer = remember(bitmap, hdrPhoto) { ViewerBitmapRenderer(bitmap, hdrPhoto) }
     val attempt = remember(renderer, adjustment) {
-        adjustmentRenderAttempt(adjustment.auto?.spatial) { renderer.paint(adjustment) }
+        adjustmentRenderAttempt(adjustment.auto?.spatial != null || hdrPhoto != null) { renderer.paint(adjustment) }
     }
     attempt.exceptionOrNull()?.let { error -> SideEffect { onSpatialFailure(error) } }
-    val paint = attempt.getOrElse { renderer.paint(adjustment.copy(auto = null)) }
+    val paint = attempt.getOrElse {
+        if (hdrPhoto != null) renderer.original else renderer.paint(adjustment.copy(auto = null))
+    }
     Canvas(Modifier.fillMaxSize().semantics {
         contentDescription = name
         role = Role.Image
@@ -44,11 +47,14 @@ internal fun DirectViewerBitmap(
 }
 
 @RequiresApi(33)
-internal class ViewerBitmapRenderer(private val bitmap: Bitmap) {
+internal class ViewerBitmapRenderer(
+    private val bitmap: Bitmap,
+    private val hdrPhoto: HdrPhotoSource? = null,
+) {
     private val source = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
         setFilterMode(BitmapShader.FILTER_MODE_LINEAR)
     }
-    private val original = Paint().apply { shader = source }
+    val original = Paint().apply { shader = source }
     private var adjustmentKind: AdjustmentShaderKind? = null
     private var adjustmentRenderer: AdjustmentRenderer? = null
 
@@ -60,7 +66,7 @@ internal class ViewerBitmapRenderer(private val bitmap: Bitmap) {
         }
         val kind = adjustmentShaderKind(hdr = false, auto = values.auto)
         val renderer = adjustmentRenderer?.takeIf { adjustmentKind == kind }
-            ?: AdjustmentRenderer(kind).apply { setBitmapSource(source) }.also {
+            ?: AdjustmentRenderer(kind, hdrPhoto).apply { setBitmapSource(source) }.also {
                 adjustmentKind = kind
                 adjustmentRenderer = it
             }

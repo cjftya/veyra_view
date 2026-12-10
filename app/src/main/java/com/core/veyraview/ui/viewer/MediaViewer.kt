@@ -482,6 +482,7 @@ private fun ViewerPage(
         var animationPaused by remember(animation) { mutableStateOf(false) }
         val photo = (drawable as? BitmapDrawable)?.bitmap
         val displayedBitmap = photo ?: thumbnail
+        val hdrPhoto = photo?.hdrPhotoSource().takeIf { viewedVideo == null }
         val hdr = if (viewedVideo != null) {
             viewedVideo.hdr
         } else {
@@ -497,7 +498,8 @@ private fun ViewerPage(
         val colorKnown = if (item.cover.isVideo) video?.sdr != null else original != null
         val sdr = if (item.cover.isVideo) video?.sdr == true else
             !hdr && displayedBitmap?.isEnhancementSrgb() == true && drawable is BitmapDrawable
-        val unavailable = adjustments.algorithm.unavailable(item.cover.isVideo, sdr || !colorKnown)
+        val compatibleColor = sdr || hdrPhoto != null || !colorKnown
+        val unavailable = adjustments.algorithm.unavailable(item.cover.isVideo, compatibleColor)
         var spatialFailure by remember(item.cover, adjustments.algorithm, adjustments.automatic) {
             mutableStateOf<Throwable?>(null)
         }
@@ -510,6 +512,7 @@ private fun ViewerPage(
                 uri = item.cover.uri,
                 video = video,
                 state = adjustments,
+                hdrPhoto = hdrPhoto,
                 enabled = adjustments.automatic && unavailable == null && spatialFailure == null &&
                     (colorKnown || adjustments.algorithm == EnhancementAlgorithm.Legacy),
             )
@@ -533,7 +536,7 @@ private fun ViewerPage(
         val fitted = viewerFit(viewport, aspect)
         val originalVisible = originalOpacity >= 1f && (drawable != null || video?.rendered == true)
         // Keep the shared thumbnail/original fade and special media on their existing path.
-        val directBitmap = (drawable as? BitmapDrawable)?.bitmap?.takeIf { sdr && originalVisible }
+        val directBitmap = photo?.takeIf { (sdr || hdrPhoto != null) && originalVisible }
         val adjustment = if (active && adjustmentAvailable) {
             val adjustment = adjustments.rememberDisplayedAdjustment(item.cover, automaticResult?.getOrNull())
             ViewerEnhancementMetrics(
@@ -694,7 +697,7 @@ private fun ViewerPage(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (Build.VERSION.SDK_INT >= 33 && useDirectBitmap && adjustment != null && !compare) {
-                        DirectViewerBitmap(directBitmap, item.name, adjustment, onSpatialFailure)
+                        DirectViewerBitmap(directBitmap, item.name, adjustment, onSpatialFailure, hdrPhoto)
                     } else {
                         if (thumbnail != null && !originalVisible) ViewerBitmap(thumbnail, item.name)
                         if (drawable != null) {
@@ -780,7 +783,7 @@ private fun ViewerPage(
                 exit = slideOutVertically { it / 3 } + fadeOut(),
             ) {
                 ViewerAdjustmentPanel(
-                    adjustments, automaticResult, analyzed?.loadingModel == true, item.cover.isVideo, sdr || !colorKnown,
+                    adjustments, automaticResult, analyzed?.loadingModel == true, item.cover.isVideo, compatibleColor,
                     noise, onCloseAdjustment, onAdjustmentDrag, { compareOriginal = it },
                 )
             }

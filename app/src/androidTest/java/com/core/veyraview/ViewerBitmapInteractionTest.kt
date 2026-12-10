@@ -233,6 +233,41 @@ class ViewerBitmapInteractionTest {
     }
 
     @Test
+    @SdkSuppress(minSdkVersion = 34)
+    fun gainmapPhotoCanSelectAndApplyAnAutomaticAlgorithmByTappingTheArrow() {
+        val file = File.createTempFile("viewer-hdr-auto-", ".jpg", compose.activity.cacheDir)
+        val photo = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.rgb(47, 47, 47))
+        }
+        val gain = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+        try {
+            photo.gainmap = Gainmap(gain).apply {
+                setRatioMax(2f, 2f, 2f)
+                displayRatioForFullHdr = 2f
+            }
+            file.outputStream().use { assertTrue(photo.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
+            showStill(file, "image/jpeg")
+            compose.onRoot().performTouchInput { click() }
+            compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_adjust)), 10_000)
+            description(R.string.viewer_adjust).performClick()
+            val original = redAtCenter()
+            description(R.string.viewer_adjust_algorithm).performClick()
+            text(R.string.viewer_adjust_adaptive_gamma).performClick()
+            assertEquals(original, redAtCenter(), 0.01f)
+            text(R.string.viewer_adjust_auto).performClick()
+            compose.waitUntil(10_000) { redAtCenter() > original + 0.015f }
+            text(R.string.viewer_adjust_original).performTouchInput { down(center) }
+            assertEquals(original, redAtCenter(), 0.01f)
+            text(R.string.viewer_adjust_original).performTouchInput { up() }
+            compose.runOnIdle { assertEquals(ActivityInfo.COLOR_MODE_HDR, compose.activity.window.colorMode) }
+        } finally {
+            photo.recycle()
+            gain.recycle()
+            file.delete()
+        }
+    }
+
+    @Test
     fun translucentPngCanUseFast() {
         assumeTrue(readSmartLensModel(compose.activity) != null)
         val file = File.createTempFile("viewer-lens-alpha-", ".png", compose.activity.cacheDir)

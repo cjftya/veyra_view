@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
@@ -152,14 +153,14 @@ internal fun ViewerAdjustmentPanel(
     automaticResult: Result<EnhancementResult>?,
     loadingModel: Boolean,
     video: Boolean,
-    sdr: Boolean,
+    compatibleColor: Boolean,
     noise: NoiseReductionUi?,
     onClose: () -> Unit,
     onAdjusting: (Boolean) -> Unit,
     onCompare: (Boolean) -> Unit,
 ) {
     var selected by remember { mutableStateOf(AdjustmentControl.Brightness) }
-    val algorithmUnavailable = state.algorithm.unavailable(video, sdr)
+    val algorithmUnavailable = state.algorithm.unavailable(video, compatibleColor)
     val analyzing = state.automatic && algorithmUnavailable == null && automaticResult == null
     val progressLabel = if (loadingModel) R.string.viewer_adjust_loading_model else R.string.viewer_adjust_analyzing
     val autoMessage = when {
@@ -209,7 +210,7 @@ internal fun ViewerAdjustmentPanel(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AutoControl(state, video, sdr, progressLabel.takeIf { analyzing })
+                    AutoControl(state, video, compatibleColor, progressLabel.takeIf { analyzing })
                     AdjustmentControl.entries.forEach { option ->
                         val isSelected = option == selected
                         Row(
@@ -284,7 +285,7 @@ internal fun ViewerAdjustmentPanel(
 }
 
 @Composable
-private fun AutoControl(state: ViewerAdjustmentState, video: Boolean, sdr: Boolean, progressLabel: Int?) {
+private fun AutoControl(state: ViewerAdjustmentState, video: Boolean, compatibleColor: Boolean, progressLabel: Int?) {
     var expanded by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val algorithmLabel = stringResource(R.string.viewer_adjust_algorithm)
@@ -292,33 +293,53 @@ private fun AutoControl(state: ViewerAdjustmentState, video: Boolean, sdr: Boole
     val enabledLabel = stringResource(if (state.automatic) R.string.viewer_adjust_on else R.string.viewer_adjust_off)
     Box {
         Row(
-            Modifier.clip(CircleShape)
-                .background(if (state.automatic) Selection else Color.Transparent)
-                .combinedClickable(
-                    role = Role.Switch,
-                    onLongClickLabel = algorithmLabel,
-                    onLongClick = { expanded = true },
-                    onClick = {
-                        state.automatic = !state.automatic
-                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    },
-                )
-                .semantics {
-                    toggleableState = ToggleableState(state.automatic)
-                    stateDescription = if (analyzingLabel != null) "$enabledLabel, $analyzingLabel" else enabledLabel
-                }
-                .sizeIn(minHeight = 48.dp)
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.clip(CircleShape).background(if (state.automatic) Selection else Color.Transparent),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (progressLabel != null) CircularProgressIndicator(Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp)
-            else AdjustmentIcon(null, if (state.automatic) Accent else SecondaryText)
-            Text(stringResource(R.string.viewer_adjust_auto), style = MaterialTheme.typography.labelMedium)
+            Row(
+                Modifier
+                    .combinedClickable(
+                        role = Role.Switch,
+                        onLongClickLabel = algorithmLabel,
+                        onLongClick = { expanded = true },
+                        onClick = {
+                            state.automatic = !state.automatic
+                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                        },
+                    )
+                    .semantics {
+                        toggleableState = ToggleableState(state.automatic)
+                        stateDescription = if (analyzingLabel != null) "$enabledLabel, $analyzingLabel" else enabledLabel
+                    }
+                    .sizeIn(minHeight = 48.dp)
+                    .padding(start = 12.dp, end = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (progressLabel != null) CircularProgressIndicator(Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp)
+                else AdjustmentIcon(null, if (state.automatic) Accent else SecondaryText)
+                Text(stringResource(R.string.viewer_adjust_auto), style = MaterialTheme.typography.labelMedium)
+            }
+            Box(
+                Modifier.size(48.dp)
+                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .semantics { contentDescription = algorithmLabel },
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(Modifier.size(16.dp)) {
+                    val unit = size.width / 16f
+                    val endY = if (expanded) 10f else 6f
+                    val tipY = if (expanded) 6f else 10f
+                    val center = Offset(8f * unit, tipY * unit)
+                    val color = if (state.automatic || expanded) Accent else SecondaryText
+                    drawLine(color, Offset(3.5f * unit, endY * unit), center, 1.6f * unit, StrokeCap.Round)
+                    drawLine(color, center, Offset(12.5f * unit, endY * unit), 1.6f * unit, StrokeCap.Round)
+                }
+            }
         }
         DropdownMenu(expanded, { expanded = false }, containerColor = PanelColor) {
             EnhancementAlgorithm.entries.forEach { algorithm ->
-                val reason = algorithm.unavailable(video, sdr)
+                val reason = algorithm.unavailable(video, compatibleColor)
                 DropdownMenuItem(
                     text = {
                         Column {
