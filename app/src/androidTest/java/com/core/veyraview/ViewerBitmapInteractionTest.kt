@@ -22,6 +22,8 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -30,7 +32,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
@@ -280,6 +281,7 @@ class ViewerBitmapInteractionTest {
             file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             showStill(file, "image/png")
             openPhotoEnhancement()
+            startNoise()
             waitForNoiseResult()
         } finally {
             bitmap.recycle()
@@ -297,6 +299,7 @@ class ViewerBitmapInteractionTest {
             }
             showStill(file, "image/heic")
             openPhotoEnhancement()
+            startNoise()
             waitForNoiseResult()
         } finally {
             file.delete()
@@ -372,21 +375,20 @@ class ViewerBitmapInteractionTest {
     }
 
     @Test
-    fun noiseDialKeepsItsPositionAndResetReturnsToZero() {
+    fun qualityEnhancementRequiresStartAndResetClearsResult() {
+        assumeTrue(readSmartLensModel(compose.activity) != null)
         val file = writePhoto(128)
         try {
             showStill(file, "image/png")
             openPhotoEnhancement()
+            text(R.string.viewer_sr_start).assertExists()
+            text(R.string.viewer_noise_applied).assertDoesNotExist()
+            startNoise()
             waitForNoiseResult()
-            val dial = description(R.string.viewer_noise_reduction)
-            val range = SemanticsProperties.ProgressBarRangeInfo
-            val bounds = dial.fetchSemanticsNode().boundsInRoot
-            assertEquals(1f, dial.fetchSemanticsNode().config[range].current)
-            dial.performTouchInput { swipe(center, center.copy(x = center.x - width * 0.4f)) }
-            assertTrue(dial.fetchSemanticsNode().config[range].current < 1f)
-            assertEquals(bounds, dial.fetchSemanticsNode().boundsInRoot)
+            text(R.string.viewer_sr_restart).assertExists()
             text(R.string.viewer_adjust_reset).performClick()
-            assertEquals(0f, dial.fetchSemanticsNode().config[range].current)
+            text(R.string.viewer_noise_applied).assertDoesNotExist()
+            text(R.string.viewer_sr_start).assertExists()
         } finally {
             file.delete()
         }
@@ -449,7 +451,13 @@ class ViewerBitmapInteractionTest {
             androidx.compose.ui.test.hasText(compose.activity.getString(R.string.viewer_sr_pause)),
             20_000,
         )
-        selectNoise()
+        startNoise()
+    }
+
+    private fun startNoise() {
+        val ready = hasText(compose.activity.getString(R.string.viewer_sr_start)) and isEnabled()
+        compose.waitUntilExactlyOneExists(ready, 20_000)
+        compose.onNode(ready).performClick()
     }
 
     private fun waitForNoiseResult() {

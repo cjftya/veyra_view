@@ -57,6 +57,7 @@ internal suspend fun runSmartLens(
     openSource: () -> SmartLensSource,
     progress: suspend (SmartLensStatus) -> Unit,
     measurement: SmartLensMeasurement? = null,
+    preferAccelerator: Boolean = false,
     publish: (SmartLensResult) -> Boolean,
 ) = withContext(smartLensDispatcher) {
     val timing = if (BuildConfig.DEBUG) measurement else null
@@ -84,7 +85,7 @@ internal suspend fun runSmartLens(
                 val output = Bitmap.createBitmap(plan.output.width.toInt(), plan.output.height.toInt(), Bitmap.Config.ARGB_8888)
                 var published = false
                 try {
-                    withSmartLensInference(context, model, threads, timing) { environment, session ->
+                    withSmartLensInference(context, model, threads, timing, preferAccelerator) { environment, session ->
                         output.eraseColor(Color.TRANSPARENT)
                         withSmartLensRunOptions(timing) { options ->
                             val canvas = Canvas(output)

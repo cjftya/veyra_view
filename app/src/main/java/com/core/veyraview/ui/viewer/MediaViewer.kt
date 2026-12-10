@@ -674,7 +674,7 @@ private fun ViewerPage(
                         .graphicsLayer {
                             val colorEffect = baseEffect.takeUnless { compare || motionVideo?.rendered == true }
                             renderEffect = if (Build.VERSION.SDK_INT >= 33 && noiseRenderer != null && !compare && motionVideo == null) {
-                                noiseRenderer.effect(size.width.roundToInt(), size.height.roundToInt(), noiseControl?.strength ?: 0f, colorEffect)
+                                noiseRenderer.effect(size.width.roundToInt(), size.height.roundToInt(), colorEffect)
                             } else colorEffect
                             if (useDirectBitmap && renderEffect == null) {
                                 // There is a single bitmap draw, so fading needs no intermediate layer.
@@ -719,7 +719,7 @@ private fun ViewerPage(
                                 with(density) { Modifier.size(motionFit.width.toDp(), motionFit.height.toDp()) }
                                     .graphicsLayer {
                                         renderEffect = if (Build.VERSION.SDK_INT >= 33 && noiseRenderer != null && !compare) {
-                                            noiseRenderer.effect(size.width.roundToInt(), size.height.roundToInt(), noiseControl?.strength ?: 0f, null)
+                                            noiseRenderer.effect(size.width.roundToInt(), size.height.roundToInt(), null)
                                         } else null
                                     },
                             ) {

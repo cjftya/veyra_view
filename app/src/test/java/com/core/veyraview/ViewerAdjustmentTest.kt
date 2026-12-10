@@ -39,13 +39,12 @@ class ViewerAdjustmentTest {
         val auto = EnhancementResult(tone = ViewerAdjustments(gamma = 1.24f))
         val manual = ViewerAdjustments(brightness = 0.12f, shadows = 0.3f)
         state.automatic = true
-        state.strength = 0.5f
         state.change(manual)
         assertTrue(state.automatic)
-        assertEquals(ViewerAdjustment(manual, auto, 0.5f), state.effective(auto))
+        assertEquals(ViewerAdjustment(manual, auto), state.effective(auto))
 
         state.automatic = false
-        assertEquals(ViewerAdjustment(manual, strength = 0.5f), state.effective(auto))
+        assertEquals(ViewerAdjustment(manual), state.effective(auto))
         state.automatic = true
         state.algorithm = EnhancementAlgorithm.LocalContrast
         state.reset()
@@ -60,10 +59,9 @@ class ViewerAdjustmentTest {
         val manual = ViewerAdjustments(contrast = 1.2f)
         val auto = EnhancementResult(tone = ViewerAdjustments(gamma = 1.24f))
         state.change(manual)
-        state.strength = 0.6f
 
         assertEquals(ViewerAdjustment(manual, auto, 0.3f), state.effective(auto, autoStrength = 0.3f))
-        assertEquals(ViewerAdjustment(manual, strength = 0.6f), state.effective(auto, autoStrength = 0f))
+        assertEquals(ViewerAdjustment(manual), state.effective(auto, autoStrength = 0f))
     }
 
     @Test

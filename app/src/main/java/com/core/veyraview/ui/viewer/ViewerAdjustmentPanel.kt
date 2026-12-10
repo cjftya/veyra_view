@@ -89,7 +89,6 @@ import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import kotlin.math.abs
 import kotlin.math.floor
-import kotlin.math.roundToInt
 
 private val PanelColor = Color(0xFF18171E)
 private val PanelText = Color(0xFFF7F5FC)
@@ -112,28 +111,26 @@ internal fun ViewerAdjustButton(
 
 private enum class AdjustmentControl(
     @get:StringRes val label: Int,
-    val range: ClosedFloatingPointRange<Float>,
-    val neutral: Float,
+    val range: ClosedFloatingPointRange<Float>? = null,
+    val neutral: Float = 0f,
 ) {
     Brightness(R.string.viewer_adjust_brightness, -0.5f..0.5f, 0f),
     Contrast(R.string.viewer_adjust_contrast, 0.5f..2f, 1f),
     Gamma(R.string.viewer_adjust_gamma, 0.5f..2.5f, 1f),
     Shadows(R.string.viewer_adjust_shadows, -1f..1f, 0f),
     Highlights(R.string.viewer_adjust_highlights, -1f..1f, 0f),
-    Strength(R.string.viewer_adjust_strength, 0f..1f, 1f),
-    Noise(R.string.viewer_noise_reduction, 0f..NoiseReductionMaxStrength, 0f);
+    Noise(R.string.viewer_noise_reduction);
 
-    fun value(state: ViewerAdjustmentState, noise: NoiseReductionControl?): Float = when (this) {
+    fun value(state: ViewerAdjustmentState): Float = when (this) {
         Brightness -> state.manual.brightness
         Contrast -> state.manual.contrast
         Gamma -> state.manual.gamma
         Shadows -> state.manual.shadows
         Highlights -> state.manual.highlights
-        Strength -> state.strength
-        Noise -> noise?.strength ?: 0f
+        Noise -> error("Image quality has no dial")
     }
 
-    fun update(state: ViewerAdjustmentState, noise: NoiseReductionControl?, value: Float) {
+    fun update(state: ViewerAdjustmentState, value: Float) {
         val manual = state.manual
         when (this) {
             Brightness -> state.change(manual.copy(brightness = value))
@@ -141,8 +138,7 @@ private enum class AdjustmentControl(
             Gamma -> state.change(manual.copy(gamma = value))
             Shadows -> state.change(manual.copy(shadows = value))
             Highlights -> state.change(manual.copy(highlights = value))
-            Strength -> state.strength = value
-            Noise -> noise?.changeStrength(value)
+            Noise -> error("Image quality has no dial")
         }
     }
 }
@@ -216,10 +212,7 @@ internal fun ViewerAdjustmentPanel(
                         Row(
                             Modifier.clip(CircleShape)
                                 .background(if (isSelected) Selection else Color.Transparent)
-                                .selectable(isSelected, role = Role.Tab) {
-                                    selected = option
-                                    if (option == AdjustmentControl.Noise && noise?.unavailable == null) noise?.control?.select()
-                                }
+                                .selectable(isSelected, role = Role.Tab) { selected = option }
                                 .sizeIn(minHeight = 48.dp)
                                 .padding(horizontal = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -236,14 +229,25 @@ internal fun ViewerAdjustmentPanel(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val control = noise?.control
-                    AdjustmentDial(
-                        selected,
-                        selected.value(state, control),
-                        enabled = selected != AdjustmentControl.Noise || noise != null && noise.unavailable == null,
-                        onChange = { selected.update(state, control, it) },
-                        onAdjusting = onAdjusting,
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (selected == AdjustmentControl.Noise) {
+                        Box(Modifier.weight(1f)) {
+                            TextButton(
+                                onClick = { control?.start() },
+                                enabled = control != null && noise.unavailable == null && !working,
+                            ) {
+                                val label = if (control?.result != null) R.string.viewer_sr_restart else R.string.viewer_sr_start
+                                Text(stringResource(label), maxLines = 1)
+                            }
+                        }
+                    } else {
+                        AdjustmentDial(
+                            selected,
+                            selected.value(state),
+                            onChange = { selected.update(state, it) },
+                            onAdjusting = onAdjusting,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     TextButton(onClick = {
                         state.reset()
                         control?.reset()
@@ -362,7 +366,6 @@ private fun AutoControl(state: ViewerAdjustmentState, video: Boolean, compatible
 private fun AdjustmentDial(
     control: AdjustmentControl,
     value: Float,
-    enabled: Boolean,
     onChange: (Float) -> Unit,
     onAdjusting: (Boolean) -> Unit,
     modifier: Modifier,
@@ -370,10 +373,8 @@ private fun AdjustmentDial(
     val label = stringResource(control.label)
     val locale = LocalConfiguration.current.locales[0]
     val formatter = remember(locale) { NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 } }
-    val readout = if (control == AdjustmentControl.Noise || control == AdjustmentControl.Strength) {
-        stringResource(R.string.viewer_adjust_percentage, (100f * value).roundToInt())
-    } else formatter.format(value.toDouble())
-    val range = control.range
+    val readout = formatter.format(value.toDouble())
+    val range = checkNotNull(control.range)
     val span = range.endInclusive - range.start
     val change by rememberUpdatedState(onChange)
     val adjusting by rememberUpdatedState(onAdjusting)
@@ -402,7 +403,6 @@ private fun AdjustmentDial(
             .draggable(
                 state = dragState,
                 orientation = Orientation.Horizontal,
-                enabled = enabled,
                 onDragStarted = {
                     drag.value = currentValue
                     drag.emitted = currentValue
@@ -411,7 +411,7 @@ private fun AdjustmentDial(
                 onDragStopped = { adjusting(false) },
             )
             .onKeyEvent { event ->
-                if (!enabled || event.type != KeyEventType.KeyDown) false else when (event.key) {
+                if (event.type != KeyEventType.KeyDown) false else when (event.key) {
                     Key.DirectionLeft -> {
                         set(value - span / 100f, value)
                         true
@@ -423,12 +423,12 @@ private fun AdjustmentDial(
                     else -> false
                 }
             }
-            .focusable(enabled)
+            .focusable()
             .semantics {
                 contentDescription = label
                 stateDescription = readout
                 progressBarRangeInfo = ProgressBarRangeInfo(value, range)
-                if (enabled) setProgress {
+                setProgress {
                     set(it, value)
                     true
                 }
@@ -436,7 +436,7 @@ private fun AdjustmentDial(
             .padding(horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(readout, color = if (enabled) Accent else SecondaryText, style = MaterialTheme.typography.labelLarge)
+        Text(readout, color = Accent, style = MaterialTheme.typography.labelLarge)
         Canvas(Modifier.fillMaxWidth().height(26.dp)) {
             val spacing = 8.dp.toPx()
             val tickPosition = (value - control.neutral) / (span / 100f)
@@ -532,11 +532,6 @@ private fun AdjustmentIcon(control: AdjustmentControl?, color: Color) {
                 line(2f, 13f, 5f, 7f)
                 line(5f, 7f, 9f, 4f)
                 line(9f, 4f, 14f, 3f)
-            }
-            AdjustmentControl.Strength -> {
-                line(3f, 13f, 3f, 9f)
-                line(8f, 13f, 8f, 6f)
-                line(13f, 13f, 13f, 3f)
             }
             AdjustmentControl.Noise -> {
                 for (x in 1..3) for (y in 1..3) {
