@@ -98,8 +98,12 @@ private val Selection = Color(0xFF39314F)
 private val Track = Color(0xFF827B91)
 
 @Composable
-internal fun ViewerAdjustButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val label = stringResource(R.string.viewer_adjust)
+internal fun ViewerAdjustButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    expanded: Boolean = false,
+) {
+    val label = stringResource(if (expanded) R.string.viewer_adjust_close else R.string.viewer_adjust)
     MotionIconButton(onClick, modifier.semantics { contentDescription = label }) {
         Image(painterResource(R.drawable.ic_viewer_adjust), contentDescription = null, Modifier.size(24.dp))
     }
@@ -260,10 +264,11 @@ internal fun ViewerAdjustmentPanel(
                             Text(stringResource(R.string.viewer_sr_cancel), color = Accent)
                         }
                     }
-                    val close = stringResource(R.string.viewer_adjust_close)
-                    MotionIconButton(onClose, Modifier.size(48.dp).semantics { contentDescription = close }) {
-                        Image(painterResource(R.drawable.ic_viewer_adjust_close), null, Modifier.size(20.dp))
-                    }
+                    ViewerAdjustButton(
+                        onClick = onClose,
+                        modifier = Modifier.size(48.dp).background(Selection, CircleShape),
+                        expanded = true,
+                    )
                 }
             }
         }

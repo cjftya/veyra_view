@@ -682,7 +682,7 @@ private fun ViewerPage(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (Build.VERSION.SDK_INT >= 33 && useDirectBitmap && directBitmap != null && adjustment != null && !compare) {
+                    if (Build.VERSION.SDK_INT >= 33 && useDirectBitmap && adjustment != null && !compare) {
                         DirectViewerBitmap(directBitmap, item.name, adjustment)
                     } else {
                         if (thumbnail != null && !originalVisible) ViewerBitmap(thumbnail, item.name)
