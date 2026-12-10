@@ -62,10 +62,11 @@ internal fun rememberEnhancementAnalysis(
     val lifecycle = view.findViewTreeLifecycleOwner()?.lifecycle ?: return null
     val window = view.context.activity()?.window
     val algorithm = state.algorithm
-    var output by remember(uri, algorithm, enabled, video, hdrPhoto) { mutableStateOf<Result<EnhancementResult>?>(null) }
-    var loadingModel by remember(uri, algorithm, enabled, video, hdrPhoto) { mutableStateOf(algorithm.spatial && enabled) }
-    var publishedPosition by remember(uri, algorithm, enabled, video, hdrPhoto) { mutableStateOf<VideoAnalysisPosition?>(null) }
-    LaunchedEffect(uri, algorithm, enabled, video, hdrPhoto, lifecycle) {
+    val modelRevision = if (algorithm.spatial) state.spatialModelRevision else 0
+    var output by remember(uri, algorithm, enabled, video, hdrPhoto, modelRevision) { mutableStateOf<Result<EnhancementResult>?>(null) }
+    var loadingModel by remember(uri, algorithm, enabled, video, hdrPhoto, modelRevision) { mutableStateOf(algorithm.spatial && enabled) }
+    var publishedPosition by remember(uri, algorithm, enabled, video, hdrPhoto, modelRevision) { mutableStateOf<VideoAnalysisPosition?>(null) }
+    LaunchedEffect(uri, algorithm, enabled, video, hdrPhoto, lifecycle, modelRevision) {
         if (!enabled) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             if (algorithm.spatial) {

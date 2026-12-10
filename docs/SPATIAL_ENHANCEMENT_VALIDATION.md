@@ -29,6 +29,20 @@ python scripts/export_svdlut.py \
   --output ../spatial-models --reference-kernel --image ../test-srgb.jpg
 ```
 
+### 앱에서 다운로드
+
+각 모델의 파일을 ZIP의 최상위에 넣어요. 파일을 폴더로 감싸지 말고, 알고리즘별로 ZIP을 따로 만들어요.
+
+```sh
+cd ../spatial-models
+zip hdrnet-model.zip hdrnet.onnx hdrnet-guide.f32
+zip svdlut-model.zip svdlut.onnx
+```
+
+권한이 있는 HTTPS 저장소에 ZIP을 올린 뒤, 뷰어에서 자동 보정을 켜고 알고리즘을 선택해요. **모델 다운로드**에 해당 ZIP의 직접 링크를 붙여 넣으면 앱이 모델을 확인하고 내부 저장소에 설치해요. 공개 기본 다운로드 URL은 제공하지 않아요. 설치한 모델은 이후 오프라인에서도 사용할 수 있어요.
+
+### 디버그 앱에 ADB로 설치
+
 디버그 앱을 기기에 설치하고, 모델 파일을 앱 전용 디렉터리에 넣어요. 모델을 교체할 때는 뷰어를 먼저 닫아요.
 
 ```sh

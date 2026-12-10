@@ -30,12 +30,15 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,6 +66,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -79,10 +83,12 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.core.veyraview.R
 import com.core.veyraview.ui.MotionIconButton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -156,7 +162,10 @@ internal fun ViewerAdjustmentPanel(
     onCompare: (Boolean) -> Unit,
 ) {
     var selected by remember { mutableStateOf(AdjustmentControl.Brightness) }
+    var showModelDownload by remember(state.algorithm) { mutableStateOf(false) }
     val algorithmUnavailable = state.algorithm.unavailable(video, compatibleColor)
+    val missingModel = state.automatic && algorithmUnavailable == null &&
+        automaticResult?.exceptionOrNull() is SpatialModelMissing
     val analyzing = state.automatic && algorithmUnavailable == null && automaticResult == null
     val progressLabel = if (loadingModel) R.string.viewer_adjust_loading_model else R.string.viewer_adjust_analyzing
     val autoMessage = when {
@@ -276,6 +285,10 @@ internal fun ViewerAdjustmentPanel(
                         TextButton(onClick = { noise?.control?.cancel() }) {
                             Text(stringResource(R.string.viewer_sr_cancel), color = Accent)
                         }
+                    } else if (missingModel && selected != AdjustmentControl.Noise) {
+                        TextButton(onClick = { showModelDownload = true }) {
+                            Text(stringResource(R.string.viewer_model_download), color = Accent)
+                        }
                     }
                     ViewerAdjustButton(
                         onClick = onClose,
@@ -286,6 +299,85 @@ internal fun ViewerAdjustmentPanel(
             }
         }
     }
+    if (showModelDownload) {
+        SpatialModelDownloadDialog(
+            algorithm = state.algorithm,
+            onClose = { showModelDownload = false },
+            onInstalled = {
+                showModelDownload = false
+                state.spatialModelInstalled()
+            },
+        )
+    }
+}
+
+@Composable
+private fun SpatialModelDownloadDialog(
+    algorithm: EnhancementAlgorithm,
+    onClose: () -> Unit,
+    onInstalled: () -> Unit,
+) {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var link by remember { mutableStateOf("") }
+    var running by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.viewer_model_download)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.viewer_model_download_hint))
+                OutlinedTextField(
+                    value = link,
+                    onValueChange = {
+                        link = it
+                        failed = false
+                    },
+                    enabled = !running,
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.viewer_model_download_link)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                )
+                if (running || failed) {
+                    Text(
+                        stringResource(
+                            if (running) R.string.viewer_model_downloading else R.string.viewer_model_download_failed,
+                        ),
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !running && link.trim().startsWith("https://", ignoreCase = true),
+                onClick = {
+                    running = true
+                    failed = false
+                    scope.launch {
+                        try {
+                            installSpatialModel(context, algorithm, link)
+                            onInstalled()
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            failed = true
+                        } catch (_: OutOfMemoryError) {
+                            failed = true
+                        } finally {
+                            running = false
+                        }
+                    }
+                },
+            ) {
+                Text(stringResource(R.string.viewer_model_download))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onClose) { Text(stringResource(R.string.viewer_sr_cancel)) }
+        },
+    )
 }
 
 @Composable

@@ -23,8 +23,8 @@ internal const val HdrGuideFloats = 112
 internal const val SvdGridEdge = 17
 internal const val SvdLutEdge = 33
 internal const val SvdAtlasRows = 3 * (SvdGridEdge + SvdLutEdge)
-private const val ModelFolder = "spatial_enhancement"
-private const val MaxModelBytes = 32L * 1024 * 1024
+internal const val ModelFolder = "spatial_enhancement"
+internal const val MaxModelBytes = 32L * 1024 * 1024
 
 internal class SpatialModelMissing : IllegalStateException("Local spatial model files are missing")
 internal class SpatialVideoConstrained : IllegalStateException("Spatial video analysis cannot keep up")
@@ -118,11 +118,13 @@ private fun openSelectedSpatialModel(context: Context, algorithm: EnhancementAlg
     releaseAdaptiveLutSession()
     return spatialSession?.takeIf { it.algorithm == algorithm } ?: measureEnhancement("spatial_init_${algorithm.name}") {
         releaseSpatialModel()
-        SpatialModel(context, algorithm).also { spatialSession = it }
+        val directory = File(context.filesDir, ModelFolder)
+        val installed = File(directory, spatialModelInstallName(algorithm))
+        SpatialModel(installed.takeIf(File::isDirectory) ?: directory, algorithm).also { spatialSession = it }
     }
 }
 
-private class SpatialModel(context: Context, val algorithm: EnhancementAlgorithm) : AutoCloseable {
+internal class SpatialModel(directory: File, val algorithm: EnhancementAlgorithm) : AutoCloseable {
     private val environment = OrtEnvironment.getEnvironment()
     private val hdr = algorithm == EnhancementAlgorithm.HdrNet
     private val inputShape = if (hdr) {
@@ -135,7 +137,6 @@ private class SpatialModel(context: Context, val algorithm: EnhancementAlgorithm
     } else {
         SvdAtlasRows * SvdLutEdge * 3 + 3
     }
-    private val directory = File(context.filesDir, ModelFolder)
     private val model = File(directory, if (hdr) "hdrnet.onnx" else "svdlut.onnx")
     private val guide = if (hdr) readGuide(File(directory, "hdrnet-guide.f32")) else null
     private val input = ByteBuffer.allocateDirect(SpatialInputSize * SpatialInputSize * 3 * Float.SIZE_BYTES)

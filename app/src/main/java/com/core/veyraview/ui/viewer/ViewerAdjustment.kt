@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,7 +39,13 @@ internal class ViewerAdjustmentState {
         private set
     var automatic by mutableStateOf(false)
     var algorithm by mutableStateOf(EnhancementAlgorithm.AdaptiveLut)
+    var spatialModelRevision by mutableIntStateOf(0)
+        private set
     val analysisCache = LruCache<EnhancementCacheKey, AnalyzedEnhancement>(8)
+
+    fun spatialModelInstalled() {
+        spatialModelRevision++
+    }
 
     fun change(values: ViewerAdjustments) {
         manual = values
