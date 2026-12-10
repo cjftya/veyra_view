@@ -8,13 +8,13 @@
 
 ## APK 다운로드
 
-[**Veyra View HDR 테스트 APK 바로 다운로드**](https://github.com/cjftya/veyra_view/releases/download/v1.0.3-hdr-photo-test/Veyra_View_HDR_Photo_Debug.apk)
+[**Veyra View 화질 보정 테스트 APK 바로 다운로드**](https://github.com/cjftya/veyra_view/releases/download/v1.0.4-quality-test/Veyra_View_Quality_Enhancement_Test.apk)
 
-HDR 사진 자동 보정과 알고리즘 선택 화살표가 포함된 테스트 버전이에요. HDRNet과 SVDLUT 모델을 함께 제공하므로 설치 후 바로 선택할 수 있어요.
+**조절** 메뉴의 자동 보정 강도 항목과 화질 보정 슬라이더를 제거했어요. **화질 보정**은 **시작**을 눌러 실행하고, **다시 시작**을 누르면 원본에서 다시 처리해요.
 
-이 APK에는 디버그 서명이 사용돼요. 이전 HDR 테스트 APK 위에는 덮어 설치할 수 있어요. 기존 공개 `v1.0.2` APK를 사용하는 경우 새 APK와 서명이 달라 덮어 설치할 수 없어요.
+QuickSRNet Fast는 APK에 포함돼요. HDRNet과 SVDLUT를 쓰려면 [모델을 별도로 설치](docs/SPATIAL_ENHANCEMENT_VALIDATION.md#모델-설치와-변환)해야 해요. 이 테스트 APK는 기존 HDR 테스트 APK와 디버그 서명이 달라 덮어 설치할 수 없어요.
 
-[이전 공개 테스트 APK](https://github.com/cjftya/veyra_view/releases/download/v1.0.2-media-info-test/Veyra_View_Media_Info_Debug.apk) · [릴리즈 안내](https://github.com/cjftya/veyra_view/releases/tag/v1.0.3-hdr-photo-test)
+[테스트 릴리즈 안내](https://github.com/cjftya/veyra_view/releases/tag/v1.0.4-quality-test) · [이전 HDR 테스트 APK (HDRNet·SVDLUT 포함)](https://github.com/cjftya/veyra_view/releases/download/v1.0.3-hdr-photo-test/Veyra_View_HDR_Photo_Debug.apk) · [v1.0.2 테스트 APK](https://github.com/cjftya/veyra_view/releases/download/v1.0.2-media-info-test/Veyra_View_Media_Info_Debug.apk)
 
 소스에서 빌드하려면 [빌드 및 실행](#빌드-및-실행)을 참고하세요.
 
