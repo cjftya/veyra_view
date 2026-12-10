@@ -28,7 +28,7 @@ class LicenseNoticesTest {
         compose.onNodeWithText(label(R.string.gallery_settings)).performClick()
         compose.onNodeWithText(label(R.string.licenses_title)).performClick()
 
-        val fast = hasText("Smart Lens Fast")
+        val fast = hasText("Noise Reduction")
         val list = compose.onNode(hasScrollToNodeAction())
         compose.waitUntilExactlyOneExists(hasText(label(R.string.licenses_models)), 10_000)
         list.performScrollToNode(fast)
@@ -45,7 +45,6 @@ class LicenseNoticesTest {
         compose.runOnUiThread { activeActivity().onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText(label(R.string.licenses_documents)).assertExists()
         compose.runOnUiThread { activeActivity().onBackPressedDispatcher.onBackPressed() }
-        list.performScrollToNode(hasText("Smart Lens Ultra"))
         val onnx = hasText("ONNX Runtime")
         list.performScrollToNode(onnx)
         compose.onNode(onnx).performClick()

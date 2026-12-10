@@ -16,6 +16,8 @@ import android.widget.ImageView
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
@@ -185,6 +187,7 @@ internal fun MediaViewer(
     var muted by rememberSaveable { mutableStateOf(false) }
     val adjustments = remember { ViewerAdjustmentState() }
     var adjustmentOpen by remember { mutableStateOf(false) }
+    var adjustmentDragging by remember { mutableStateOf(false) }
     val adjustmentAvailable = Build.VERSION.SDK_INT >= 33 && LocalView.current.isHardwareAccelerated
     val infoScope = rememberCoroutineScope()
     var infoProgress by remember { mutableFloatStateOf(0f) }
@@ -340,7 +343,7 @@ internal fun MediaViewer(
                     },
                     preview = preview.takeIf { page == openedAt },
                     active = active,
-                    canTransform = active && !infoEngaged && !entering && !closing && !adjustmentOpen && !pager.isScrollInProgress,
+                    canTransform = active && !infoEngaged && !entering && !closing && !pager.isScrollInProgress,
                     gesture = gesture,
                     entering = entering,
                     exitBounds = if (closing && item.cover.uri.toString() == closingUri) {
@@ -358,7 +361,11 @@ internal fun MediaViewer(
                     adjustmentOpen = adjustmentOpen,
                     adjustmentAvailable = adjustmentAvailable,
                     onOpenAdjustment = { adjustmentOpen = true },
-                    onCloseAdjustment = { adjustmentOpen = false },
+                    onCloseAdjustment = {
+                        adjustmentOpen = false
+                        adjustmentDragging = false
+                    },
+                    onAdjustmentDrag = { adjustmentDragging = it },
                     muted = muted,
                     onToggleMute = { muted = !muted },
                     onShowControls = { controlsVisible = true },
@@ -381,7 +388,9 @@ internal fun MediaViewer(
                         settleInfo(true)
                     }
                 } else null,
-                modifier = Modifier.align(Alignment.TopCenter),
+                modifier = Modifier.align(Alignment.TopCenter).graphicsLayer {
+                    alpha = if (adjustmentOpen && adjustmentDragging) 0.3f else 1f
+                },
             )
         }
         val infoMedia = currentMedia
@@ -425,6 +434,7 @@ private fun ViewerPage(
     adjustmentAvailable: Boolean,
     onOpenAdjustment: () -> Unit,
     onCloseAdjustment: () -> Unit,
+    onAdjustmentDrag: (Boolean) -> Unit,
     muted: Boolean,
     onToggleMute: () -> Unit,
     onShowControls: () -> Unit,
@@ -470,7 +480,6 @@ private fun ViewerPage(
         val viewedVideo = video ?: motionVideo
         val animation = if (Build.VERSION.SDK_INT >= 28) drawable as? AnimatedImageDrawable else null
         var animationPaused by remember(animation) { mutableStateOf(false) }
-        var animationResuming by remember(animation) { mutableStateOf(false) }
         val photo = (drawable as? BitmapDrawable)?.bitmap
         val displayedBitmap = photo ?: thumbnail
         val hdr = if (viewedVideo != null) {
@@ -528,9 +537,24 @@ private fun ViewerPage(
             )
             adjustment
         } else null
-        val detailOnly = if (viewedVideo != null) viewedVideo.sdr != true
-            else animation != null || hdr || photo?.hasAlpha() == true || photo?.isEnhancementSrgb() == false
-        val adjustmentEffect = if (adjustment != null && directBitmap == null) {
+        var compareOriginal by remember(item.cover, adjustmentOpen) { mutableStateOf(false) }
+        val motionFit = viewerFit(fitted, motionVideo?.aspectRatio ?: aspect)
+        val noise = if (Build.VERSION.SDK_INT >= 33 && active && adjustmentAvailable) {
+            rememberNoiseReduction(
+                item, viewedVideo, photo,
+                photoSupported = sdr && originalVisible,
+                animation = animation,
+                animationPaused = animationPaused,
+                fit = if (motionVideo != null) motionFit else fitted,
+            )
+        } else null
+        val noiseControl = noise?.control
+        val noiseBitmap = noiseControl?.result?.bitmap
+        val noiseRenderer = if (Build.VERSION.SDK_INT >= 33 && noiseBitmap != null) {
+            remember(noiseBitmap) { NoiseReductionRenderer(noiseBitmap) }
+        } else null
+        val useDirectBitmap = directBitmap != null && (noiseRenderer == null || motionVideo != null)
+        val baseEffect = if (adjustment != null && !useDirectBitmap) {
             key(item.cover.uri) {
                 rememberViewerAdjustmentEffect(
                     adjustment, hdr, adjustments.algorithm.takeIf { video != null },
@@ -538,27 +562,18 @@ private fun ViewerPage(
                 )
             }
         } else null
-        val smartLens = if (Build.VERSION.SDK_INT >= 33 && active && adjustmentAvailable && showOverlays) {
-            rememberSmartLens(
-                item, viewedVideo, photo?.takeIf { originalVisible }, animation, animationPaused && !animationResuming, detailOnly,
-                viewport, fitted, gesture.transform,
-                gesture.transforming || gesture.zoomTarget != null,
-            )
-        } else null
-        val baseEffect = adjustmentEffect.takeUnless { motionVideo?.rendered == true }
-        val mediaEffect = if (Build.VERSION.SDK_INT >= 33) {
-            smartLensVideoOrPhotoEffect(smartLens?.result, fitted.width, fitted.height, baseEffect)
-        } else baseEffect
-        if (smartLens != null) {
-            BackHandler(enabled = adjustmentOpen && smartLens.control.status.isWorking()) {
-                smartLens.control.cancel()
-                onCloseAdjustment()
-            }
+        val compare = adjustmentOpen && compareOriginal
+        val currentTap by rememberUpdatedState<(Offset) -> Unit> { origin ->
+            if (adjustmentOpen) {
+                val transform = gesture.transform
+                val halfSize = Offset(fitted.width, fitted.height) * (transform.scale / 2f)
+                val center = Offset(viewport.width, viewport.height) / 2f + transform.offset
+                if (!Rect(center - halfSize, center + halfSize).contains(origin)) onCloseAdjustment()
+            } else onTap()
         }
         val density = LocalDensity.current
         val currentViewport by rememberUpdatedState(viewport)
         val currentFit by rememberUpdatedState(fitted)
-        val currentOnTap by rememberUpdatedState(onTap)
         val scope = rememberCoroutineScope()
         val exitTransform = remember(exitBounds, viewport, fitted) {
             exitBounds?.let { viewerThumbnailTransform(it, viewport, fitted) }
@@ -570,142 +585,135 @@ private fun ViewerPage(
                 gesture.transform = transform.move(transform.scale, Offset(viewport.width / 2, viewport.height / 2), Offset.Zero, viewport, fitted)
             }
         }
-        Box(
-            Modifier.fillMaxSize()
-                .pointerInput(canTransform, gesture) {
-                    if (!canTransform) return@pointerInput
-                    detectTapGestures(
-                        onTap = { currentOnTap() },
-                        onDoubleTap = zoom@ { origin ->
-                            val intendedScale = gesture.zoomTarget ?: gesture.transform.scale
-                            val target = if (intendedScale > ViewerBaseScale) ViewerBaseScale else ViewerDoubleTapScale
-                            val initial = gesture.transform
-                            val destination = initial.move(target, origin, Offset.Zero, currentViewport, currentFit)
-                            gesture.cancelZoom()
-                            if (initial == destination) return@zoom
-                            gesture.zoomTarget = target
-                            gesture.zoomJob = scope.launch {
-                                animate(
-                                    0f,
-                                    1f,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMedium,
-                                        visibilityThreshold = 0.002f,
-                                    ),
-                                ) { fraction, _ ->
-                                    gesture.transform = initial.interpolate(destination, fraction.coerceIn(0f, 1f))
-                                        .bounded(currentViewport, currentFit)
-                                }
-                                gesture.transform = destination.bounded(currentViewport, currentFit)
-                                gesture.zoomJob = null
-                                gesture.zoomTarget = null
-                            }
-                        },
-                    )
-                }
-                .pointerInput(canTransform, gesture) {
-                    if (!canTransform) return@pointerInput
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
-                        var panDistance = Offset.Zero
-                        try {
-                            do {
-                                val event = awaitPointerEvent()
-                                if (event.changes.any { it.isConsumed && it.position != it.previousPosition }) break
-                                val pointers = event.changes.count { it.pressed }
-                                val pan = event.calculatePan()
-                                panDistance += pan
-                                val draggingZoomedImage = gesture.transform.isZoomed && panDistance.getDistance() > viewConfiguration.touchSlop
-                                if (!gesture.transforming && (pointers > 1 || draggingZoomedImage)) {
-                                    gesture.cancelZoom()
-                                    gesture.transforming = true
-                                }
-                                if (gesture.transforming) {
-                                    val anchor = event.calculateCentroid(useCurrent = false)
-                                    if (anchor.isSpecified) {
-                                        val zoom = gesture.transform.scale * event.calculateZoom()
-                                        gesture.transform = gesture.transform.move(zoom, anchor, pan, currentViewport, currentFit)
-                                    }
-                                    event.changes.forEach {
-                                        if (it.positionChanged() || (it.pressed && !it.previousPressed)) it.consume()
-                                    }
-                                }
-                            } while (event.changes.any { it.pressed })
-                        } finally {
-                            gesture.transforming = false
-                        }
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
+        Box(Modifier.fillMaxSize()) {
             Box(
-                with(density) { Modifier.size(fitted.width.toDp(), fitted.height.toDp()) }
-                    .graphicsLayer {
-                        renderEffect = mediaEffect
-                        if (adjustment != null && directBitmap != null && mediaEffect == null) {
-                            // There is a single bitmap draw, so fading needs no intermediate layer.
-                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                Modifier.fillMaxSize()
+                    .pointerInput(canTransform, gesture) {
+                        if (!canTransform) return@pointerInput
+                        detectTapGestures(
+                            onTap = { currentTap(it) },
+                            onDoubleTap = zoom@ { origin ->
+                                val intendedScale = gesture.zoomTarget ?: gesture.transform.scale
+                                val target = if (intendedScale > ViewerBaseScale) ViewerBaseScale else ViewerDoubleTapScale
+                                val initial = gesture.transform
+                                val destination = initial.move(target, origin, Offset.Zero, currentViewport, currentFit)
+                                gesture.cancelZoom()
+                                if (initial == destination) return@zoom
+                                gesture.zoomTarget = target
+                                gesture.zoomJob = scope.launch {
+                                    animate(
+                                        0f,
+                                        1f,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMedium,
+                                            visibilityThreshold = 0.002f,
+                                        ),
+                                    ) { fraction, _ ->
+                                        gesture.transform = initial.interpolate(destination, fraction.coerceIn(0f, 1f))
+                                            .bounded(currentViewport, currentFit)
+                                    }
+                                    gesture.transform = destination.bounded(currentViewport, currentFit)
+                                    gesture.zoomJob = null
+                                    gesture.zoomTarget = null
+                                }
+                            },
+                        )
+                    }
+                    .pointerInput(canTransform, gesture) {
+                        if (!canTransform) return@pointerInput
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            var panDistance = Offset.Zero
+                            try {
+                                do {
+                                    val event = awaitPointerEvent()
+                                    if (event.changes.any { it.isConsumed && it.position != it.previousPosition }) break
+                                    val pointers = event.changes.count { it.pressed }
+                                    val pan = event.calculatePan()
+                                    panDistance += pan
+                                    val draggingZoomedImage = gesture.transform.isZoomed && panDistance.getDistance() > viewConfiguration.touchSlop
+                                    if (!gesture.transforming && (pointers > 1 || draggingZoomedImage)) {
+                                        gesture.cancelZoom()
+                                        gesture.transforming = true
+                                    }
+                                    if (gesture.transforming) {
+                                        val anchor = event.calculateCentroid(useCurrent = false)
+                                        if (anchor.isSpecified) {
+                                            val zoom = gesture.transform.scale * event.calculateZoom()
+                                            gesture.transform = gesture.transform.move(zoom, anchor, pan, currentViewport, currentFit)
+                                        }
+                                        event.changes.forEach {
+                                            if (it.positionChanged() || (it.pressed && !it.previousPressed)) it.consume()
+                                        }
+                                    }
+                                } while (event.changes.any { it.pressed })
+                            } finally {
+                                gesture.transforming = false
+                            }
                         }
-                        val current = if (active) gesture.transform else DefaultViewerTransform
-                        val closingProgress = exitProgress()
-                        val transform = exitTransform?.let { current.interpolate(it, closingProgress) } ?: current
-                        alpha = when {
-                            entering -> 0f
-                            exitTransform != null -> ((1f - closingProgress) / 0.25f).coerceAtMost(1f)
-                            else -> 1f - closingProgress
-                        }
-                        val scale = transform.scale * swipeScale()
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = transform.offset.x
-                        translationY = transform.offset.y
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                if (Build.VERSION.SDK_INT >= 33 && directBitmap != null && adjustment != null) {
-                    DirectViewerBitmap(directBitmap, item.name, adjustment)
-                } else {
-                    if (thumbnail != null && !originalVisible) ViewerBitmap(thumbnail, item.name)
-                    if (drawable != null) {
-                        Box(Modifier.fillMaxSize().graphicsLayer { alpha = originalOpacity }) {
-                            if (drawable is BitmapDrawable) ViewerBitmap(drawable.bitmap, item.name)
-                            else AnimatedViewerImage(drawable, item.name, animationPaused)
-                        }
-                    }
-                    if (video != null) ViewerVideoSurface(video) { originalOpacity }
-                }
-                val enhanced = smartLens?.result
-                if (Build.VERSION.SDK_INT >= 33 && enhanced != null && !enhanced.detailOnly && motionVideo == null) {
-                    SmartLensOverlay(enhanced, adjustment.takeIf { directBitmap != null })
-                }
-                if (motionVideo != null) {
-                    val motionFit = viewerFit(
-                        Size(fitted.width, fitted.height),
-                        motionVideo.aspectRatio ?: aspect,
-                    )
-                    Box(
-                        Modifier.fillMaxSize().drawBehind {
-                            if (motionVideo.rendered) drawRect(Color.Black)
+                Box(
+                    with(density) { Modifier.size(fitted.width.toDp(), fitted.height.toDp()) }
+                        .graphicsLayer {
+                            val colorEffect = baseEffect.takeUnless { compare || motionVideo?.rendered == true }
+                            renderEffect = if (Build.VERSION.SDK_INT >= 33 && noiseRenderer != null && !compare && motionVideo == null) {
+                                noiseRenderer.effect(size.width.roundToInt(), size.height.roundToInt(), noiseControl?.strength ?: 0f, colorEffect)
+                            } else colorEffect
+                            if (useDirectBitmap && renderEffect == null) {
+                                // There is a single bitmap draw, so fading needs no intermediate layer.
+                                compositingStrategy = CompositingStrategy.ModulateAlpha
+                            }
+                            val current = if (active) gesture.transform else DefaultViewerTransform
+                            val closingProgress = exitProgress()
+                            val transform = exitTransform?.let { current.interpolate(it, closingProgress) } ?: current
+                            alpha = when {
+                                entering -> 0f
+                                exitTransform != null -> ((1f - closingProgress) / 0.25f).coerceAtMost(1f)
+                                else -> 1f - closingProgress
+                            }
+                            val scale = transform.scale * swipeScale()
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = transform.offset.x
+                            translationY = transform.offset.y
                         },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(with(density) { Modifier.size(motionFit.width.toDp(), motionFit.height.toDp()) }) {
-                            ViewerVideoSurface(motionVideo) { 1f }
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (Build.VERSION.SDK_INT >= 33 && useDirectBitmap && directBitmap != null && adjustment != null && !compare) {
+                        DirectViewerBitmap(directBitmap, item.name, adjustment)
+                    } else {
+                        if (thumbnail != null && !originalVisible) ViewerBitmap(thumbnail, item.name)
+                        if (drawable != null) {
+                            Box(Modifier.fillMaxSize().graphicsLayer { alpha = originalOpacity }) {
+                                if (drawable is BitmapDrawable) ViewerBitmap(drawable.bitmap, item.name)
+                                else AnimatedViewerImage(drawable, item.name, animationPaused)
+                            }
+                        }
+                        if (video != null) ViewerVideoSurface(video) { originalOpacity }
+                    }
+                    if (motionVideo != null) {
+                        Box(
+                            Modifier.fillMaxSize().drawBehind {
+                                if (motionVideo.rendered) drawRect(Color.Black)
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                with(density) { Modifier.size(motionFit.width.toDp(), motionFit.height.toDp()) }
+                                    .graphicsLayer {
+                                        renderEffect = if (Build.VERSION.SDK_INT >= 33 && noiseRenderer != null && !compare) {
+                                            noiseRenderer.effect(size.width.roundToInt(), size.height.roundToInt(), noiseControl?.strength ?: 0f, null)
+                                        } else null
+                                    },
+                            ) {
+                                ViewerVideoSurface(motionVideo) { 1f }
+                            }
                         }
                     }
-                    if (Build.VERSION.SDK_INT >= 33 && enhanced != null && !enhanced.detailOnly) {
-                        SmartLensOverlay(enhanced, null)
-                    }
                 }
-            }
-            if (smartLens != null) {
-                SmartLensReticle(smartLens, viewport)
-                SmartLensProgress(
-                    smartLens, Modifier.align(if (adjustmentOpen) Alignment.TopCenter else Alignment.BottomCenter)
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .padding(top = 52.dp, bottom = if (video == null) 56.dp else 108.dp),
-                )
             }
             if (showOverlays) {
                 if (!adjustmentOpen) {
@@ -721,23 +729,8 @@ private fun ViewerPage(
                         VideoPlayButton(
                             playing = !animationPaused,
                             onClick = {
-                                if (!animationPaused) {
-                                    animation.stop()
-                                    animationPaused = true
-                                } else if (!animationResuming) {
-                                    val work = smartLens?.control?.animationWork
-                                    smartLens?.control?.clear()
-                                    work?.cancel()
-                                    if (work == null || work.isCompleted) animationPaused = false
-                                    else {
-                                        animationResuming = true
-                                        scope.launch(Dispatchers.Main.immediate) {
-                                            work.join()
-                                            animationPaused = false
-                                            animationResuming = false
-                                        }
-                                    }
-                                }
+                                if (!animationPaused) animation.stop()
+                                animationPaused = !animationPaused
                             },
                             modifier = Modifier.align(Alignment.BottomEnd)
                                 .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -772,12 +765,12 @@ private fun ViewerPage(
             AnimatedVisibility(
                 visible = active && showOverlays && adjustmentOpen && adjustmentAvailable,
                 modifier = Modifier.align(Alignment.BottomCenter),
-                enter = slideInVertically { it },
-                exit = slideOutVertically { it },
+                enter = slideInVertically { it / 3 } + fadeIn(),
+                exit = slideOutVertically { it / 3 } + fadeOut(),
             ) {
                 ViewerAdjustmentPanel(
                     adjustments, automaticResult, item.cover.isVideo, sdr || !colorKnown,
-                    onCloseAdjustment, smartLens,
+                    noise, onCloseAdjustment, onAdjustmentDrag, { compareOriginal = it },
                 )
             }
         }

@@ -102,20 +102,24 @@ internal class ViewerVideoState(
     var durationMs by mutableLongStateOf(0L)
     var positionMs by mutableLongStateOf(0L)
     var seekable by mutableStateOf(false)
-    var userPausedForSmartLens by mutableStateOf(false)
+    var scrubbing by mutableStateOf(false)
+    var invalidNoiseTimestamp by mutableStateOf<Long?>(null)
         private set
     var smartLensWork: Job? = null
     private var pendingResume: Job? = null
 
     fun invalidateSmartLensFrame() {
-        userPausedForSmartLens = false
         smartLensWork?.cancel()
+    }
+
+    fun invalidateNoiseForSeek() {
+        invalidNoiseTimestamp = texture?.surfaceTexture?.timestamp
+        invalidateSmartLensFrame()
     }
 
     fun togglePlayback() {
         val player = player ?: return
         if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
-            userPausedForSmartLens = player.isPlaying && player.playbackState == Player.STATE_READY && rendered
             player.pause()
         } else {
             if (pendingResume?.isActive == true) return
@@ -325,6 +329,7 @@ private fun VideoTransportBar(
         }
     }
 
+    DisposableEffect(video) { onDispose { video.scrubbing = false } }
     val canSeek = video.seekable && duration > 0L
     val elapsed = formatVideoTime(if (duration > 0L) position.coerceIn(0L, duration) else position)
     val total = if (duration > 0L) formatVideoTime(duration) else "–:––"
@@ -339,6 +344,7 @@ private fun VideoTransportBar(
             Slider(
                 value = fraction,
                 onValueChange = {
+                    video.scrubbing = true
                     video.invalidateSmartLensFrame()
                     scrubFraction = it
                 },
@@ -346,10 +352,14 @@ private fun VideoTransportBar(
                     val requestedFraction = scrubFraction
                     if (requestedFraction != null && canSeek) {
                         val target = (requestedFraction.toDouble() * duration).roundToLong()
-                        player.seekTo(target)
+                        if (target != player.currentPosition) {
+                            video.invalidateNoiseForSeek()
+                            player.seekTo(target)
+                        }
                         video.positionMs = target
                     }
                     scrubFraction = null
+                    video.scrubbing = false
                 },
                 enabled = canSeek,
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = seekLabel },

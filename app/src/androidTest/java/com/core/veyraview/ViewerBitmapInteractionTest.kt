@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -41,11 +42,10 @@ import com.core.veyraview.data.FolderCover
 import com.core.veyraview.data.MediaRecency
 import com.core.veyraview.ui.viewer.EnhancementResult
 import com.core.veyraview.ui.viewer.MediaViewer
-import com.core.veyraview.ui.viewer.SmartLensMode
 import com.core.veyraview.ui.viewer.ViewerAdjustmentPanel
 import com.core.veyraview.ui.viewer.ViewerAdjustmentState
 import com.core.veyraview.ui.viewer.ViewerEntryBounds
-import com.core.veyraview.ui.viewer.readSmartLensModels
+import com.core.veyraview.ui.viewer.readSmartLensModel
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
@@ -109,18 +109,18 @@ class ViewerBitmapInteractionTest {
         val result = mutableStateOf<Result<EnhancementResult>?>(null)
         compose.setContent {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                ViewerAdjustmentPanel(state, result.value, video = false, sdr = true, onClose = {})
+                ViewerAdjustmentPanel(state, result.value, false, true, null, {}, {}, {})
             }
         }
         val slider = description(R.string.viewer_adjust_brightness)
         val bounds = slider.fetchSemanticsNode().boundsInRoot
 
         text(R.string.viewer_adjust_auto).performClick()
-        text(R.string.viewer_adjust_analyzing).assertExists()
+        compose.onNode(autoAnalyzing()).assertExists()
         assertEquals(bounds, slider.fetchSemanticsNode().boundsInRoot)
 
         compose.runOnIdle { result.value = Result.success(EnhancementResult()) }
-        text(R.string.viewer_adjust_analyzing).assertDoesNotExist()
+        compose.onNode(autoAnalyzing()).assertDoesNotExist()
         assertEquals(bounds, slider.fetchSemanticsNode().boundsInRoot)
 
         compose.runOnIdle { result.value = Result.failure(IllegalStateException()) }
@@ -168,6 +168,11 @@ class ViewerBitmapInteractionTest {
             description(R.string.viewer_adjust_brightness).performSemanticsAction(SemanticsActions.SetProgress) {
                 assertTrue(it(0.2f))
             }
+            val adjusted = redAtCenter()
+            text(R.string.viewer_adjust_original).performTouchInput { down(center) }
+            assertEquals(original, redAtCenter(), 0.01f)
+            text(R.string.viewer_adjust_original).performTouchInput { up() }
+            assertEquals(adjusted, redAtCenter(), 0.01f)
             description(R.string.viewer_adjust_close).performClick()
             compose.onRoot().performTouchInput { doubleClick() }
             assertTrue(redAtCenter() > original + 0.15f)
@@ -209,10 +214,9 @@ class ViewerBitmapInteractionTest {
             compose.setContent { MediaViewer(1, { item.takeIf { _ -> it == 0 } }, 0, null, null, { _, _, _ -> }, {}, null, { _, _ -> }, {}) }
             compose.waitUntilExactlyOneExists(hasContentDescription(item.name), 10000)
             compose.runOnIdle { assertEquals(ActivityInfo.COLOR_MODE_HDR, compose.activity.window.colorMode) }
-            if (SmartLensMode.Fast in readSmartLensModels(compose.activity)) {
+            if (readSmartLensModel(compose.activity) != null) {
                 openPhotoEnhancement()
-                text(R.string.viewer_sr_apply).performClick()
-                waitForLensResult()
+                text(R.string.viewer_sr_media_unsupported).assertExists()
                 compose.runOnIdle { assertEquals(ActivityInfo.COLOR_MODE_HDR, compose.activity.window.colorMode) }
             }
         } finally {
@@ -224,7 +228,7 @@ class ViewerBitmapInteractionTest {
 
     @Test
     fun translucentPngCanUseFast() {
-        assumeTrue(SmartLensMode.Fast in readSmartLensModels(compose.activity))
+        assumeTrue(readSmartLensModel(compose.activity) != null)
         val file = File.createTempFile("viewer-lens-alpha-", ".png", compose.activity.cacheDir)
         val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
         try {
@@ -235,8 +239,7 @@ class ViewerBitmapInteractionTest {
             file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             showStill(file, "image/png")
             openPhotoEnhancement()
-            text(R.string.viewer_sr_apply).performClick()
-            waitForLensResult()
+            waitForNoiseResult()
         } finally {
             bitmap.recycle()
             file.delete()
@@ -245,7 +248,7 @@ class ViewerBitmapInteractionTest {
 
     @Test
     fun heicStillCanUseFast() {
-        assumeTrue(SmartLensMode.Fast in readSmartLensModels(compose.activity))
+        assumeTrue(readSmartLensModel(compose.activity) != null)
         val file = File.createTempFile("viewer-lens-", ".heic", compose.activity.cacheDir)
         try {
             InstrumentationRegistry.getInstrumentation().context.assets.open("smart-lens-still.heic").use { source ->
@@ -253,8 +256,7 @@ class ViewerBitmapInteractionTest {
             }
             showStill(file, "image/heic")
             openPhotoEnhancement()
-            text(R.string.viewer_sr_apply).performClick()
-            waitForLensResult()
+            waitForNoiseResult()
         } finally {
             file.delete()
         }
@@ -262,7 +264,7 @@ class ViewerBitmapInteractionTest {
 
     @Test
     fun animatedGifRequiresPauseAndClearsOnResume() {
-        assumeTrue(SmartLensMode.Fast in readSmartLensModels(compose.activity))
+        assumeTrue(readSmartLensModel(compose.activity) != null)
         val file = File.createTempFile("viewer-lens-animation-", ".gif", compose.activity.cacheDir)
         try {
             InstrumentationRegistry.getInstrumentation().context.assets.open("smart-lens-animation.gif").use { source ->
@@ -276,12 +278,12 @@ class ViewerBitmapInteractionTest {
             description(R.string.viewer_adjust_close).performClick()
             description(R.string.viewer_pause).performClick()
             description(R.string.viewer_adjust).performClick()
-            text(R.string.viewer_sr_title).performClick()
-            text(R.string.viewer_sr_apply).performClick()
-            waitForLensResult()
+            selectNoise()
+            activatePausedFrame()
+            waitForNoiseResult()
             description(R.string.viewer_adjust_close).performClick()
             description(R.string.viewer_play).performClick()
-            description(R.string.viewer_sr_move).assertDoesNotExist()
+            description(R.string.viewer_noise_reduction).assertDoesNotExist()
         } finally {
             file.delete()
         }
@@ -289,7 +291,7 @@ class ViewerBitmapInteractionTest {
 
     @Test
     fun embeddedMotionVideoRequiresPauseAndClearsOnResume() {
-        assumeTrue(SmartLensMode.Fast in readSmartLensModels(compose.activity))
+        assumeTrue(readSmartLensModel(compose.activity) != null)
         val file = File.createTempFile("viewer-lens-motion-", ".jpg", compose.activity.cacheDir)
         try {
             InstrumentationRegistry.getInstrumentation().context.assets.open("smart-lens-motion-photo.jpg").use { source ->
@@ -303,17 +305,12 @@ class ViewerBitmapInteractionTest {
             SystemClock.sleep(700)
             description(R.string.viewer_pause).performClick()
             description(R.string.viewer_adjust).performClick()
-            text(R.string.viewer_sr_title).performClick()
-            text(R.string.viewer_sr_fast).performClick()
-            compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_sr_move)), 20_000)
-            description(R.string.viewer_sr_size).performSemanticsAction(SemanticsActions.SetProgress) {
-                assertTrue(it(0.08f))
-            }
-            text(R.string.viewer_sr_apply).performClick()
-            waitForLensResult()
+            selectNoise()
+            activatePausedFrame()
+            waitForNoiseResult()
             description(R.string.viewer_adjust_close).performClick()
             description(R.string.viewer_play).performClick()
-            description(R.string.viewer_sr_move).assertDoesNotExist()
+            description(R.string.viewer_noise_reduction).assertDoesNotExist()
         } finally {
             file.delete()
         }
@@ -330,59 +327,42 @@ class ViewerBitmapInteractionTest {
         if (showControls) compose.onRoot().performTouchInput { click() }
         compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_adjust)), 15_000)
         description(R.string.viewer_adjust).performClick()
-        text(R.string.viewer_sr_title).performClick()
-        text(R.string.viewer_sr_fast).performClick()
+        selectNoise()
     }
 
     @Test
-    fun fastLensCanBeMovedAndResizedOnScreenBeforeApplying() {
-        assumeTrue(SmartLensMode.Fast in readSmartLensModels(compose.activity))
-        val file = File.createTempFile("viewer-lens-", ".jpg", compose.activity.cacheDir)
-        val bitmap = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+    fun noiseDialKeepsItsPositionAndResetReturnsToZero() {
+        val file = writePhoto(128)
         try {
-            bitmap.eraseColor(Color.rgb(140, 90, 70))
-            file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
-            val cover = FolderCover(Uri.fromFile(file), false, MediaRecency(0, 0, 0))
-            val item = AlbumMedia(cover, file.name, mimeType = "image/jpeg")
-            compose.setContent { MediaViewer(1, { item.takeIf { _ -> it == 0 } }, 0, null, null, { _, _, _ -> }, {}, null, { _, _ -> }, {}) }
-            compose.waitUntilExactlyOneExists(hasContentDescription(item.name), 10_000)
-            compose.waitUntil(20_000) { redAtCenter() in 0.52f..0.58f }
-            compose.onRoot().performTouchInput { click() }
-            compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_adjust)), 10_000)
-            description(R.string.viewer_adjust).performClick()
-            text(R.string.viewer_sr_title).performClick()
-            text(R.string.viewer_sr_fast).performClick()
-            val resize = description(R.string.viewer_sr_size)
+            showStill(file, "image/png")
+            openPhotoEnhancement()
+            waitForNoiseResult()
+            val dial = description(R.string.viewer_noise_reduction)
             val range = SemanticsProperties.ProgressBarRangeInfo
-            val originalRadius = resize.fetchSemanticsNode().config[range].current
-            resize.performTouchInput { swipe(center, center.copy(x = center.x - width * 1.2f)) }
-            assertTrue(resize.fetchSemanticsNode().config[range].current < originalRadius)
-            val lens = description(R.string.viewer_sr_move)
-            val originalCenter = lens.fetchSemanticsNode().boundsInRoot.center
-            lens.performTouchInput { swipe(center, center.copy(x = center.x - width * 0.6f)) }
-            assertTrue(lens.fetchSemanticsNode().boundsInRoot.center.x < originalCenter.x)
-            text(R.string.viewer_sr_apply).performClick()
-            waitForLensResult()
-            text(R.string.viewer_sr_off).performClick()
-            description(R.string.viewer_sr_move).assertDoesNotExist()
+            val bounds = dial.fetchSemanticsNode().boundsInRoot
+            assertEquals(1f, dial.fetchSemanticsNode().config[range].current)
+            dial.performTouchInput { swipe(center, center.copy(x = center.x - width * 0.4f)) }
+            assertTrue(dial.fetchSemanticsNode().config[range].current < 1f)
+            assertEquals(bounds, dial.fetchSemanticsNode().boundsInRoot)
+            text(R.string.viewer_adjust_reset).performClick()
+            assertEquals(0f, dial.fetchSemanticsNode().config[range].current)
         } finally {
-            bitmap.recycle()
             file.delete()
         }
     }
 
     @Test
-    fun videoLensRequiresUserPauseAndClearsOnResume() {
+    fun videoNoiseRequiresPauseAndClearsOnResume() {
         checkVideoLens("smart-lens-test-pattern.mp4", false)
     }
 
     @Test
-    fun hlgVideoLensCanApplyWhilePaused() {
+    fun hlgVideoKeepsHdrDisplayAndShowsNoiseUnavailable() {
         checkVideoLens("smart-lens-hlg.mp4", true)
     }
 
     private fun checkVideoLens(asset: String, hdr: Boolean) {
-        assumeTrue(SmartLensMode.Fast in readSmartLensModels(compose.activity))
+        assumeTrue(readSmartLensModel(compose.activity) != null)
         val file = File.createTempFile("viewer-lens-video-", ".mp4", compose.activity.cacheDir)
         try {
             InstrumentationRegistry.getInstrumentation().context.assets.open(asset).use { source ->
@@ -392,39 +372,55 @@ class ViewerBitmapInteractionTest {
             val item = AlbumMedia(cover, file.name, 160f / 96f, "video/mp4")
             compose.setContent { MediaViewer(1, { item.takeIf { _ -> it == 0 } }, 0, null, null, { _, _, _ -> }, {}, null, { _, _ -> }, {}) }
             compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_play)), 20_000)
-            description(R.string.viewer_adjust).performClick()
-            text(R.string.viewer_sr_title).performClick()
-            text(R.string.viewer_sr_fast).performClick()
-            text(R.string.viewer_sr_pause).assertExists()
-            description(R.string.viewer_adjust_close).performClick()
             description(R.string.viewer_play).performClick()
             compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_pause)), 20_000)
             SystemClock.sleep(700)
+            if (!hdr) {
+                description(R.string.viewer_adjust).performClick()
+                selectNoise()
+                text(R.string.viewer_sr_pause).assertExists()
+                description(R.string.viewer_adjust_close).performClick()
+            }
             description(R.string.viewer_pause).performClick()
             description(R.string.viewer_adjust).performClick()
-            text(R.string.viewer_sr_title).performClick()
-            compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_sr_move)), 20_000)
-            description(R.string.viewer_sr_size).performSemanticsAction(SemanticsActions.SetProgress) {
-                assertTrue(it(0.08f))
+            selectNoise()
+            if (hdr) text(R.string.viewer_sr_media_unsupported).assertExists()
+            else {
+                activatePausedFrame()
+                waitForNoiseResult()
             }
-            text(R.string.viewer_sr_apply).performClick()
-            waitForLensResult()
             if (hdr) compose.runOnIdle { assertEquals(ActivityInfo.COLOR_MODE_HDR, compose.activity.window.colorMode) }
             description(R.string.viewer_adjust_close).performClick()
             description(R.string.viewer_play).performClick()
-            description(R.string.viewer_sr_move).assertDoesNotExist()
+            description(R.string.viewer_noise_reduction).assertDoesNotExist()
         } finally {
             file.delete()
         }
     }
 
-    private fun waitForLensResult() {
+    private fun selectNoise() {
+        val chip = text(R.string.viewer_noise_reduction)
+        chip.performScrollTo().performClick()
+    }
+
+    private fun activatePausedFrame() {
+        compose.waitUntilDoesNotExist(
+            androidx.compose.ui.test.hasText(compose.activity.getString(R.string.viewer_sr_pause)),
+            20_000,
+        )
+        selectNoise()
+    }
+
+    private fun waitForNoiseResult() {
         compose.waitUntilExactlyOneExists(
-            SemanticsMatcher.expectValue(
-                SemanticsProperties.StateDescription, compose.activity.getString(R.string.viewer_sr_applied),
-            ),
+            androidx.compose.ui.test.hasText(compose.activity.getString(R.string.viewer_noise_applied)),
             75_000,
         )
+    }
+
+    private fun autoAnalyzing() = SemanticsMatcher("Auto analysis state") {
+        it.config.getOrElse(SemanticsProperties.StateDescription) { "" }
+            .contains(compose.activity.getString(R.string.viewer_adjust_analyzing))
     }
 
     private fun description(id: Int) = compose.onNodeWithContentDescription(compose.activity.getString(id))

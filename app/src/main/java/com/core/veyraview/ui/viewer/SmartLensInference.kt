@@ -27,7 +27,6 @@ internal enum class SmartLensBackend(val provider: OrtProvider, val profileName:
     Cpu(OrtProvider.CPU, "CPUExecutionProvider"),
     Xnnpack(OrtProvider.XNNPACK, "XnnpackExecutionProvider"),
     QnnHtp(OrtProvider.QNN, "QNNExecutionProvider"),
-    QnnGpu(OrtProvider.QNN, "QNNExecutionProvider"),
 }
 
 // Retain one native session briefly, and only while Adaptive LUT has relinquished its own.
@@ -158,34 +157,31 @@ private fun createInference(
         when (key.backend) {
             SmartLensBackend.Cpu -> Unit
             SmartLensBackend.Xnnpack -> options.addXnnpack(mapOf("intra_op_num_threads" to key.threads.toString()))
-            SmartLensBackend.QnnHtp, SmartLensBackend.QnnGpu -> {
+            SmartLensBackend.QnnHtp -> {
                 if (!BuildConfig.SMART_LENS_QNN_PROBE) throw OrtException("QNN requires the probe build")
-                val isHtp = key.backend == SmartLensBackend.QnnHtp
-                val fileName = if (isHtp) "libQnnHtp.so" else "libQnnGpu.so"
+                val fileName = "libQnnHtp.so"
                 val library = File(context.applicationInfo.nativeLibraryDir, fileName)
                 if (!library.isFile) throw OrtException("$fileName is missing on this device")
                 val providerOptions = mutableMapOf("backend_path" to library.absolutePath)
-                if (isHtp) {
-                    // FastRPC needs the extracted APK directory to locate its DSP skeleton.
-                    val directory = requireNotNull(library.parent)
-                    val inherited = Os.getenv("ADSP_LIBRARY_PATH").orEmpty()
-                    val searchPath = (listOf(directory) + inherited.split(';'))
-                        .filter(String::isNotBlank).distinct().joinToString(";")
-                    try {
-                        Os.setenv("ADSP_LIBRARY_PATH", searchPath, true)
-                    } catch (error: ErrnoException) {
-                        throw OrtException("Cannot configure the DSP library path: ${error.message}")
-                    }
-                    providerOptions["offload_graph_io_quantization"] = "0"
-                    providerOptions["enable_htp_fp16_precision"] = "1"
+                // FastRPC needs the extracted APK directory to locate its DSP skeleton.
+                val directory = requireNotNull(library.parent)
+                val inherited = Os.getenv("ADSP_LIBRARY_PATH").orEmpty()
+                val searchPath = (listOf(directory) + inherited.split(';'))
+                    .filter(String::isNotBlank).distinct().joinToString(";")
+                try {
+                    Os.setenv("ADSP_LIBRARY_PATH", searchPath, true)
+                } catch (error: ErrnoException) {
+                    throw OrtException("Cannot configure the DSP library path: ${error.message}")
                 }
+                providerOptions["offload_graph_io_quantization"] = "0"
+                providerOptions["enable_htp_fp16_precision"] = "1"
                 // Make a successful probe distinguishable from a silent mixed/CPU run.
                 options.addConfigEntry("session.disable_cpu_ep_fallback", "1")
                 options.addQnn(providerOptions)
             }
         }
         if (profiling) {
-            val prefix = "smart-lens-${key.model.mode}-${key.backend}-${SystemClock.elapsedRealtimeNanos()}"
+            val prefix = "smart-lens-fast-${key.backend}-${SystemClock.elapsedRealtimeNanos()}"
             options.enableProfiling(File(context.cacheDir, prefix).absolutePath)
         }
         val session = environment.createSession(file.absolutePath, options)

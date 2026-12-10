@@ -14,22 +14,17 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.Display
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
-import com.core.veyraview.ui.viewer.SmartLensArea
 import com.core.veyraview.ui.viewer.SmartLensBackend
-import com.core.veyraview.ui.viewer.SmartLensCircle
 import com.core.veyraview.ui.viewer.SmartLensMeasurement
-import com.core.veyraview.ui.viewer.SmartLensMode
 import com.core.veyraview.ui.viewer.SmartLensModel
 import com.core.veyraview.ui.viewer.SmartLensPhoto
 import com.core.veyraview.ui.viewer.SmartLensResult
 import com.core.veyraview.ui.viewer.SmartLensStage
-import com.core.veyraview.ui.viewer.readSmartLensModels
+import com.core.veyraview.ui.viewer.readSmartLensModel
 import com.core.veyraview.ui.viewer.runSmartLens
 import com.core.veyraview.ui.viewer.smartLensThreadCandidates
 import java.io.File
@@ -61,17 +56,13 @@ class SmartLensThreadBenchmark {
     private val args get() = InstrumentationRegistry.getArguments()
     private val processors get() = Runtime.getRuntime().availableProcessors()
     private val candidates get() = smartLensThreadCandidates.filter { it <= processors }
-    private val modes get() = listOf(SmartLensMode.Fast, SmartLensMode.Ultra).filter {
-        args.getString("smartLensMode")?.equals(it.name, ignoreCase = true) ?: true
-    }
-
     private val benchmarkBackend get() = SmartLensBackend.entries.first {
         it.name.equals(args.getString("smartLensBackend") ?: "Cpu", ignoreCase = true)
     }
     private val reuseSession get() = args.getString("smartLensWarmSession") == "true"
-    private fun modelFor(mode: SmartLensMode): SmartLensModel {
+    private fun modelFor(): SmartLensModel {
         val filename = args.getString("smartLensCandidate")
-        if (mode != SmartLensMode.Fast || filename == null) return readSmartLensModels(context).getValue(mode)
+        if (filename == null) return requireNotNull(readSmartLensModel(context))
         require(filename.matches(Regex("[a-zA-Z0-9_.-]+\\.onnx")))
         val file = File(context.cacheDir, filename)
         val sha256 = requireNotNull(args.getString("smartLensCandidateSha256"))
@@ -79,7 +70,7 @@ class SmartLensThreadBenchmark {
         val edge = args.getString("smartLensCandidateEdge")?.toInt() ?: 128
         require(edge in listOf(64, 128, 192, 256))
         return SmartLensModel(
-            mode, edge, 16, 4, "image", "upscaled_image", OnnxJavaType.FLOAT, OnnxJavaType.FLOAT,
+            edge, 16, 4, "image", "upscaled_image", OnnxJavaType.FLOAT, OnnxJavaType.FLOAT,
             file.length(), sha256, file,
         )
     }
@@ -87,7 +78,6 @@ class SmartLensThreadBenchmark {
     @Before
     fun requireOptIn() {
         assumeTrue(args.getString("smartLensBenchmark") == "true")
-        require(modes.isNotEmpty())
         Log.i(Tag, "${Build.MODEL} Android=${Build.VERSION.RELEASE} ABI=${Build.SUPPORTED_ABIS.first()} " +
             "ORT=${OrtEnvironment.getEnvironment().version} probe=${BuildConfig.SMART_LENS_QNN_PROBE} " +
             "processors=$processors thermal=${thermal()}")
@@ -101,8 +91,8 @@ class SmartLensThreadBenchmark {
         val scenarios = Scenario.entries.filter { args.getString("smartLensScenario") == null ||
             args.getString("smartLensScenario", "").equals(it.name, ignoreCase = true) }
         require(scenarios.isNotEmpty())
-        for (mode in modes) {
-            val model = modelFor(mode)
+        run {
+            val model = modelFor()
             val requested = args.getString("smartLensThreads")?.toInt()
             val threadCounts = when {
                 requested != null -> listOf(requested).also { require(requested in candidates) }
@@ -135,7 +125,7 @@ class SmartLensThreadBenchmark {
                     val stages = SmartLensStage.entries.joinToString { stage ->
                         "${stage.name}=${stats(runs.map { it.stageNanos[stage.ordinal] })}"
                     }
-                    Log.i(Tag, "$mode $scenario intra=$threads inter=1 backend=$benchmarkBackend hash=${model.sha256} " +
+                    Log.i(Tag, "Fast $scenario intra=$threads inter=1 backend=$benchmarkBackend hash=${model.sha256} " +
                         "runs=${runs.size} reused=${runs.count { it.reusedSession }} " +
                         "tiles=${plan.tiles.size} sample=${plan.sample} output=${plan.output} " +
                         "ms p50/p95[min,max] total=${stats(runs.map { it.totalNanos })} " +
@@ -148,8 +138,8 @@ class SmartLensThreadBenchmark {
 
     @Test
     fun compareTensorsAndCompositedPixels() = runBlocking {
-        for (mode in modes) {
-            val model = modelFor(mode)
+        run {
+            val model = modelFor()
             val input = createInput(model, Scenario.Multiple)
             val baseline = mutableMapOf<Int, FloatArray>()
             try {
@@ -196,8 +186,8 @@ class SmartLensThreadBenchmark {
                     assertTrue(count > 0)
                     val mae = sumError / count
                     // One 8-bit level is 1/255. The raw tensor limits are tighter than that.
-                    assertTrue("$mode $threads max=$maxError MAE=$mae", maxError <= 0.001f && mae <= 0.0001)
-                    Log.i(Tag, "$mode quality intra=$threads samples=$count maxAbs=$maxError MAE=$mae")
+                    assertTrue("Fast $threads max=$maxError MAE=$mae", maxError <= 0.001f && mae <= 0.0001)
+                    Log.i(Tag, "Fast quality intra=$threads samples=$count maxAbs=$maxError MAE=$mae")
                 }
             } finally {
                 input.file.delete()
@@ -206,9 +196,8 @@ class SmartLensThreadBenchmark {
     }
 
     @Test
-    fun measureInFlightUltraCancellation() = runBlocking {
-        assumeTrue(SmartLensMode.Ultra in modes)
-        val model = readSmartLensModels(context).getValue(SmartLensMode.Ultra)
+    fun measureInFlightFastCancellation() = runBlocking {
+        val model = modelFor()
         val input = createInput(model, Scenario.Single)
         try {
             for (threads in candidates) {
@@ -229,7 +218,7 @@ class SmartLensThreadBenchmark {
                 assertFalse(published)
                 val returned = requireNotNull(measurement.cancellationNanos) { "Native run finished before cancellation" }
                 assertTrue(File(context.cacheDir, "smart-lens-models").listFiles().orEmpty().none { it.extension == "pending" })
-                Log.i(Tag, "Ultra intra=$threads cancel-to-native-ms=${ms(returned)} cancel-to-join-ms=${ms(joined)}")
+                Log.i(Tag, "Fast intra=$threads cancel-to-native-ms=${ms(returned)} cancel-to-join-ms=${ms(joined)}")
             }
         } finally {
             input.file.delete()
@@ -238,8 +227,8 @@ class SmartLensThreadBenchmark {
 
     @Test
     fun profileBackendAndCompareToCpu() = runBlocking {
-        for (mode in modes) {
-            val model = modelFor(mode)
+        run {
+            val model = modelFor()
             val input = createInput(model, Scenario.Single)
             val baseline = mutableMapOf<Int, FloatArray>()
             try {
@@ -267,7 +256,7 @@ class SmartLensThreadBenchmark {
                         nodes.getOrPut(provider) { mutableSetOf() }.add(event.getString("name"))
                     }
                 }
-                Log.i(Tag, "$mode hash=${model.sha256} requested=$benchmarkBackend actual=${measurement.backend} " +
+                Log.i(Tag, "Fast hash=${model.sha256} requested=$benchmarkBackend actual=${measurement.backend} " +
                     "available=${measurement.availableProviders} nodes=${nodes.mapValues { it.value.size }} " +
                     "fallback=${measurement.fallbackReason} maxAbs=$maxAbs profile=$profile")
                 assertTrue("CPU/candidate maxAbs=$maxAbs", maxAbs <= 0.001f)
@@ -317,7 +306,7 @@ class SmartLensThreadBenchmark {
         }
         val thermalAfter = thermal()
         assertEquals("Candidate changed by resource policy", threads, measurement.intraOpThreads)
-        Log.i(Tag, "${model.mode} intra=$threads thermalBefore=$thermalBefore thermalAfter=$thermalAfter " +
+        Log.i(Tag, "Fast intra=$threads thermalBefore=$thermalBefore thermalAfter=$thermalAfter " +
             if (before != null) "memoryBefore=$before sampledExtrema=$peak after=${memory()} $frames" else "")
         measurement
     }
@@ -328,15 +317,15 @@ class SmartLensThreadBenchmark {
         measurement: SmartLensMeasurement,
         publish: (SmartLensResult) -> Boolean = { false },
     ) = runSmartLens(
-        context, model, input.area, input.display,
+        context, model, input.display,
         openSource = { SmartLensPhoto.open(context.contentResolver, Uri.fromFile(input.file)) },
         progress = {},
         measurement = measurement,
         publish = publish,
     ).also { assertEquals("Candidate changed by resource policy", measurement.requestedThreads, measurement.intraOpThreads) }
 
-    private enum class Scenario { Single, Multiple, Viewport }
-    private data class Input(val file: File, val area: SmartLensArea, val display: Size)
+    private enum class Scenario { Single, Multiple, FullFrame }
+    private data class Input(val file: File, val display: Size)
     private data class Memory(val nativeBytes: Long, val pssKiB: Long, val availableBytes: Long, val thermal: Int)
 
     private class FrameProbe(private val refreshIntervalNanos: Double) : Choreographer.FrameCallback {
@@ -370,9 +359,9 @@ class SmartLensThreadBenchmark {
         val width = sourceEdge ?: when (scenario) {
             Scenario.Single -> core
             Scenario.Multiple -> core + 4
-            Scenario.Viewport -> 3 * core
+            Scenario.FullFrame -> 3 * core
         }
-        val height = if (scenario == Scenario.Viewport) 2 * core else width
+        val height = if (scenario == Scenario.FullFrame) 2 * core else width
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val file = File.createTempFile("lens-benchmark-", ".jpg", context.cacheDir)
         try {
@@ -388,10 +377,7 @@ class SmartLensThreadBenchmark {
             (displayEdge ?: (width * model.scale)).toFloat(),
             displayEdge?.let { it.toFloat() * height / width } ?: (height * model.scale).toFloat(),
         )
-        val circle = if (scenario == Scenario.Viewport) null else SmartLensCircle(
-            Offset(size.width / 2, size.height / 2), minOf(size.width, size.height) / 2,
-        )
-        return Input(file, SmartLensArea(Rect(0f, 0f, 1f, 1f), circle), size)
+        return Input(file, size)
     }
 
     private fun thermal() = context.getSystemService(PowerManager::class.java).currentThermalStatus

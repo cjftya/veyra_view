@@ -8,27 +8,21 @@ import android.net.Uri
 import android.os.Debug
 import android.os.SystemClock
 import android.util.Log
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntRect
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
-import com.core.veyraview.ui.viewer.SmartLensApplication
-import com.core.veyraview.ui.viewer.SmartLensArea
-import com.core.veyraview.ui.viewer.SmartLensCircle
-import com.core.veyraview.ui.viewer.SmartLensControl
+import com.core.veyraview.ui.viewer.NoiseReductionControl
 import com.core.veyraview.ui.viewer.SmartLensFrame
-import com.core.veyraview.ui.viewer.SmartLensMode
 import com.core.veyraview.ui.viewer.SmartLensPhoto
 import com.core.veyraview.ui.viewer.SmartLensResult
 import com.core.veyraview.ui.viewer.SmartLensStatus
 import com.core.veyraview.ui.viewer.prepareSmartLensModel
 import com.core.veyraview.ui.viewer.releaseSmartLensInference
 import com.core.veyraview.ui.viewer.viewerInferenceLock
-import com.core.veyraview.ui.viewer.readSmartLensModels
+import com.core.veyraview.ui.viewer.readSmartLensModel
 import com.core.veyraview.ui.viewer.runSmartLens
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -38,8 +32,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeNotNull
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -49,39 +41,29 @@ class SmartLensPipelineTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
-    fun movingOrResizingTheLensCancelsWorkAndKeepsTheLastCompletedResult() {
+    fun strengthUsesCurrentRequestAndRetainsResultAtZero() {
         val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         try {
-            val control = SmartLensControl()
-            val first = SmartLensApplication(SmartLensArea(Rect(0f, 0f, 0.5f, 0.5f), null), null)
-            val next = SmartLensApplication(SmartLensArea(Rect(0.5f, 0.5f, 1f, 1f), null), null)
-            val firstResult = SmartLensResult(bitmap, first.area.bounds)
-            val nextResult = SmartLensResult(bitmap, next.area.bounds)
-            control.selectMode(SmartLensMode.Ultra)
-            control.apply(first)
-            val firstGeneration = control.generation
-            assertTrue(control.publish(firstGeneration, first, firstResult))
-            control.move(Offset(20f, 20f), Size(100f, 100f))
-            assertEquals(first to firstResult, control.result)
+            val control = NoiseReductionControl()
+            val result = SmartLensResult(bitmap)
+            assertEquals(0f, control.strength)
+            control.select()
+            val first = control.generation
+            assertEquals(1f, control.strength)
+            control.changeStrength(0.25f)
+            assertEquals(first, control.generation)
+            assertTrue(control.publish(first, result))
+            assertEquals(0.25f, control.strength)
+            control.changeStrength(0f)
+            assertEquals(result, control.result)
+            control.changeStrength(1f)
+            assertFalse(control.requested)
 
-            control.apply(next)
-            val movedGeneration = control.generation
-            control.move(Offset(10f, 10f), Size(100f, 100f))
-            assertNull(control.request)
-            assertFalse(control.publish(movedGeneration, next, nextResult))
-            assertEquals(first to firstResult, control.result)
-
-            control.apply(next)
-            val resizedGeneration = control.generation
-            control.resize(0.3f)
-            assertNull(control.request)
-            assertFalse(control.publish(resizedGeneration, next, nextResult))
-            assertEquals(first to firstResult, control.result)
-
-            control.apply(next)
-            assertTrue(control.publish(control.generation, next, nextResult))
-            assertEquals(next to nextResult, control.result)
-            control.clear()
+            control.invalidate()
+            control.select()
+            val second = control.generation
+            control.cancel()
+            assertFalse(control.publish(second, result))
             assertNull(control.result)
         } finally {
             bitmap.recycle()
@@ -116,15 +98,8 @@ class SmartLensPipelineTest {
     }
 
     @Test
-    fun fastBundledModelRunsAndFeathers() = assertBundledModel(SmartLensMode.Fast)
-
-    @Test
-    fun ultraBundledModelRunsAndFeathers() = assertBundledModel(SmartLensMode.Ultra)
-
-    @Test
     fun repeatedModelSessionsRetainVerifiedFiles() = runBlocking {
-        val models = readSmartLensModels(context).values.toList()
-        assumeTrue(models.isNotEmpty())
+        val model = requireNotNull(readSmartLensModel(context))
         val frame = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
         val runtime = Runtime.getRuntime()
         fun sample() = listOf(runtime.totalMemory() - runtime.freeMemory(), Debug.getNativeHeapAllocatedSize(), Debug.getPss() * 1024L)
@@ -133,10 +108,9 @@ class SmartLensPipelineTest {
             val before = sample()
             val peak = before.toMutableList()
             val started = SystemClock.elapsedRealtime()
-            repeat(30) { index ->
-                val model = models[index % models.size]
+            repeat(30) {
                 runSmartLens(
-                    context, model, SmartLensArea(Rect(0f, 0f, 1f, 1f), null), Size(72f, 72f),
+                    context, model, Size(72f, 72f),
                     openSource = { SmartLensFrame(frame) },
                     progress = {
                         if (it is SmartLensStatus.Running && it.done == it.total) {
@@ -152,7 +126,7 @@ class SmartLensPipelineTest {
             )
             viewerInferenceLock.withLock {
                 releaseSmartLensInference()
-                for (model in models) assertTrue(model.verifies(prepareSmartLensModel(context, model)))
+                assertTrue(model.verifies(prepareSmartLensModel(context, model)))
                 assertTrue(File(context.cacheDir, "smart-lens-models").listFiles().orEmpty().none { it.extension == "pending" })
             }
         } finally {
@@ -162,7 +136,7 @@ class SmartLensPipelineTest {
 
     @Test
     fun sameSizeCorruptionIsReplacedAndOldVersionIsRemoved() = runBlocking {
-        val model = readSmartLensModels(context).getValue(SmartLensMode.Fast)
+        val model = requireNotNull(readSmartLensModel(context))
         viewerInferenceLock.withLock {
             releaseSmartLensInference()
             val cached = prepareSmartLensModel(context, model)
@@ -179,30 +153,30 @@ class SmartLensPipelineTest {
         }
     }
 
-    private fun assertBundledModel(mode: SmartLensMode) = runBlocking {
-        val candidate = readSmartLensModels(context)[mode]
-        assumeNotNull(candidate)
-        val model = requireNotNull(candidate)
-        val frame = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+    @Test
+    fun fastModelBlendsTilesAndCoversAllImageEdges() = runBlocking {
+        val model = requireNotNull(readSmartLensModel(context))
+        val frame = Bitmap.createBitmap(156, 156, Bitmap.Config.ARGB_8888)
         try {
             frame.eraseColor(Color.rgb(160, 90, 40))
             var progress: SmartLensStatus.Running? = null
             var published: Bitmap? = null
-            val screen = 16f * model.scale
-            val circle = SmartLensCircle(Offset(screen / 2, screen / 2), screen / 2)
+            val screen = frame.width.toFloat()
             runSmartLens(
-                context, model, SmartLensArea(Rect(0f, 0f, 1f, 1f), circle), Size(screen, screen),
+                context, model, Size(screen, screen),
                 openSource = { SmartLensFrame(frame) },
                 progress = { if (it is SmartLensStatus.Running) progress = it },
                 publish = { published = it.bitmap; true },
             )
-            assertEquals(SmartLensStatus.Running(1, 1), progress)
+            assertEquals(SmartLensStatus.Running(4, 4), progress)
             assertNotNull(published)
             val result = requireNotNull(published)
             try {
                 assertEquals(screen.toInt(), result.width)
                 assertEquals(255, Color.alpha(result.getPixel(result.width / 2, result.height / 2)))
-                assertEquals(0, Color.alpha(result.getPixel(0, 0)))
+                for (y in 0 until result.height) for (x in 0 until result.width) {
+                    assertEquals("alpha at $x,$y", 255, Color.alpha(result.getPixel(x, y)))
+                }
             } finally {
                 result.recycle()
             }

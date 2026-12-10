@@ -3,7 +3,7 @@
     {
       "id": "smart-lens-fast",
       "category": "AI_MODEL",
-      "displayName": "Smart Lens Fast",
+      "displayName": "Noise Reduction",
       "upstreamName": "QuickSRNet Large 3x",
       "revision": "1bd2bf5b17cdda9251437c444009b29e1a25054b",
       "license": "BSD-3-Clause (BSD 3-Clause License)",
@@ -19,25 +19,6 @@
         {"type": "THIRD_PARTY", "path": "smart_lens/fast.UPSTREAM-NOTICE.txt", "name": "AIMET Model Zoo"}
       ],
       "review": "VERIFIED: Qualcomm AI Hub identifies the 3x model as BSD-3-Clause and its loader uses the exact upstream FP32 release artifact. The ONNX distribution includes the BSD license and upstream notices."
-    },
-    {
-      "id": "smart-lens-ultra",
-      "category": "AI_MODEL",
-      "displayName": "Smart Lens Ultra",
-      "upstreamName": "Swin2SR Real-World x4, BSRGAN-PSNR",
-      "revision": "6f25d7689813f7dd12c5a212b638066fa71bc9e6",
-      "license": "Apache-2.0 (Apache License 2.0)",
-      "sources": [
-        "https://github.com/mv-lab/swin2sr/tree/6f25d7689813f7dd12c5a212b638066fa71bc9e6",
-        "https://github.com/mv-lab/swin2sr/releases/download/v0.0.1/Swin2SR_RealworldSR_X4_64_BSRGAN_PSNR.pth",
-        "https://huggingface.co/caidas/swin2SR-realworld-sr-x4-64-bsrgan-psnr",
-        "https://github.com/huggingface/transformers/blob/v4.47.1/src/transformers/models/swin2sr/convert_swin2sr_original_to_pytorch.py"
-      ],
-      "documents": [
-        {"type": "LICENSE", "path": "smart_lens/ultra.LICENSE"},
-        {"type": "NOTICE", "path": "smart_lens/ultra.NOTICE"}
-      ],
-      "review": "VERIFIED: The authors’ CAIDAS model card identifies the converted Real-World x4 BSRGAN-PSNR weights as Apache-2.0. The Transformers conversion maps to the original release artifact used by Veyra View. The app includes the license, attribution and ONNX conversion disclosure."
     },
     {
       "id": "adaptive-lut",
@@ -96,9 +77,7 @@
     "adaptive_lut/basis.rgbf32":"f2279e4b88cd9d5e50c2f72e37b99a7dad050ac5b32af8add5b0f933448594d7",
     "adaptive_lut/classifier.onnx":"aebe714e4cee3e15f980fbbdfffb98c921b9cd0873ff16fd7a0f0f9b986efdec",
     "smart_lens/fast.onnx":"a48aff00a278b166543e24aecd3f6a36910e0977d2f88c128dc85356b3c4c5af",
-    "smart_lens/fast.properties":"c313c200554b1033d1ec49e93feae272cb4ec3bf15abddcaf672d13673c22c6f",
-    "smart_lens/ultra.onnx":"26b5b9272cccc16e168df34813ae1b1b77ccfacb3fbe4919c028810f6f7c0ffc",
-    "smart_lens/ultra.properties":"b1d92ddff453da69e5e8be17ebfd9f4477c99a26dc49c036778a6651fa19158a"
+    "smart_lens/fast.properties":"c313c200554b1033d1ec49e93feae272cb4ec3bf15abddcaf672d13673c22c6f"
   },
   "nativeLibraries": [
     "arm64-v8a/libandroidx.graphics.path.so", "armeabi-v7a/libandroidx.graphics.path.so",

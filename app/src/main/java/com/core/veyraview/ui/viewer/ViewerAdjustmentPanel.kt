@@ -1,12 +1,16 @@
 package com.core.veyraview.ui.viewer
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,22 +31,20 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,30 +52,50 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.core.veyraview.R
 import com.core.veyraview.ui.MotionIconButton
-import com.core.veyraview.ui.pressScale
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.NumberFormat
+import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
-private val AdjustmentPanelColor = Color(0xFF18171E)
-private val AdjustmentText = Color(0xFFF7F5FC)
-private val AdjustmentSecondaryText = Color(0xFFCDC9D7)
-private val AdjustmentAccent = Color(0xFFC4B5FD)
-private val AdjustmentSelection = Color(0xFF39314F)
-private val AdjustmentDivider = Color(0xFF393640)
-private val AdjustmentTrack = Color(0xFF827B91)
+private val PanelColor = Color(0xFF18171E)
+private val PanelText = Color(0xFFF7F5FC)
+private val SecondaryText = Color(0xFFCDC9D7)
+private val Accent = Color(0xFFC4B5FD)
+private val Selection = Color(0xFF39314F)
+private val Track = Color(0xFF827B91)
 
 @Composable
 internal fun ViewerAdjustButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -86,24 +108,27 @@ internal fun ViewerAdjustButton(onClick: () -> Unit, modifier: Modifier = Modifi
 private enum class AdjustmentControl(
     @get:StringRes val label: Int,
     val range: ClosedFloatingPointRange<Float>,
+    val neutral: Float,
 ) {
-    Brightness(R.string.viewer_adjust_brightness, -0.5f..0.5f),
-    Contrast(R.string.viewer_adjust_contrast, 0.5f..2f),
-    Gamma(R.string.viewer_adjust_gamma, 0.5f..2.5f),
-    Shadows(R.string.viewer_adjust_shadows, -1f..1f),
-    Highlights(R.string.viewer_adjust_highlights, -1f..1f),
-    Strength(R.string.viewer_adjust_strength, 0f..1f);
+    Brightness(R.string.viewer_adjust_brightness, -0.5f..0.5f, 0f),
+    Contrast(R.string.viewer_adjust_contrast, 0.5f..2f, 1f),
+    Gamma(R.string.viewer_adjust_gamma, 0.5f..2.5f, 1f),
+    Shadows(R.string.viewer_adjust_shadows, -1f..1f, 0f),
+    Highlights(R.string.viewer_adjust_highlights, -1f..1f, 0f),
+    Strength(R.string.viewer_adjust_strength, 0f..1f, 1f),
+    Noise(R.string.viewer_noise_reduction, 0f..NoiseReductionMaxStrength, 0f);
 
-    fun value(state: ViewerAdjustmentState): Float = when (this) {
+    fun value(state: ViewerAdjustmentState, noise: NoiseReductionControl?): Float = when (this) {
         Brightness -> state.manual.brightness
         Contrast -> state.manual.contrast
         Gamma -> state.manual.gamma
         Shadows -> state.manual.shadows
         Highlights -> state.manual.highlights
         Strength -> state.strength
+        Noise -> noise?.strength ?: 0f
     }
 
-    fun update(state: ViewerAdjustmentState, value: Float) {
+    fun update(state: ViewerAdjustmentState, noise: NoiseReductionControl?, value: Float) {
         val manual = state.manual
         when (this) {
             Brightness -> state.change(manual.copy(brightness = value))
@@ -112,12 +137,10 @@ private enum class AdjustmentControl(
             Shadows -> state.change(manual.copy(shadows = value))
             Highlights -> state.change(manual.copy(highlights = value))
             Strength -> state.strength = value
+            Noise -> noise?.changeStrength(value)
         }
     }
 }
-
-private val PrimaryControls = listOf(AdjustmentControl.Brightness, AdjustmentControl.Contrast, AdjustmentControl.Gamma)
-private val AdditionalControls = listOf(AdjustmentControl.Strength, AdjustmentControl.Shadows, AdjustmentControl.Highlights)
 
 @Composable
 internal fun ViewerAdjustmentPanel(
@@ -125,234 +148,367 @@ internal fun ViewerAdjustmentPanel(
     automaticResult: Result<EnhancementResult>?,
     video: Boolean,
     sdr: Boolean,
+    noise: NoiseReductionUi?,
     onClose: () -> Unit,
-    smartLens: SmartLensUi? = null,
+    onAdjusting: (Boolean) -> Unit,
+    onCompare: (Boolean) -> Unit,
 ) {
-    var control by remember { mutableStateOf(AdjustmentControl.Brightness) }
+    var selected by remember { mutableStateOf(AdjustmentControl.Brightness) }
     val algorithmUnavailable = state.algorithm.unavailable(video, sdr)
-    val message = when {
-        algorithmUnavailable != null -> algorithmUnavailable
-        state.automatic && automaticResult == null -> R.string.viewer_adjust_analyzing
+    val analyzing = state.automatic && algorithmUnavailable == null && automaticResult == null
+    val autoMessage = when {
+        state.automatic && algorithmUnavailable != null -> algorithmUnavailable
         state.automatic && automaticResult?.isFailure == true -> R.string.viewer_adjust_auto_error
         else -> null
     }
-    val closeLabel = stringResource(R.string.viewer_adjust_close)
-    val haptics = LocalHapticFeedback.current
-    Surface(
-        modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        color = AdjustmentPanelColor,
-        contentColor = AdjustmentText,
-        border = BorderStroke(1.dp, AdjustmentDivider),
+    val noiseStatus = noise?.control?.status
+    val working = noiseStatus?.isWorking() == true
+    val noiseMessage = when (noiseStatus) {
+        SmartLensStatus.Preparing -> stringResource(R.string.viewer_sr_prepare)
+        SmartLensStatus.Loading -> stringResource(R.string.viewer_sr_load)
+        is SmartLensStatus.Running -> stringResource(R.string.viewer_sr_tiles, noiseStatus.done, noiseStatus.total)
+        SmartLensStatus.Compositing -> stringResource(R.string.viewer_sr_compose)
+        SmartLensStatus.Completed -> stringResource(R.string.viewer_noise_applied)
+        SmartLensStatus.Failed -> stringResource(R.string.viewer_sr_failed)
+        SmartLensStatus.Constrained -> stringResource(R.string.viewer_sr_resources)
+        else -> noise?.unavailable?.let { stringResource(it) }
+    }
+    val latestAdjusting by rememberUpdatedState(onAdjusting)
+    val latestCompare by rememberUpdatedState(onCompare)
+    DisposableEffect(Unit) {
+        onDispose {
+            latestAdjusting(false)
+            latestCompare(false)
+        }
+    }
+    Box(
+        Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        Column(
-            Modifier.fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+        Surface(
+            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().pointerInput(Unit) { detectTapGestures {} },
+            shape = RoundedCornerShape(22.dp),
+            color = PanelColor,
+            contentColor = PanelText,
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                AdjustmentChip(R.string.viewer_adjust_auto, state.automatic) {
-                    state.automatic = !state.automatic
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                }
-                AdjustmentOptionsMenu(state, video, sdr, onSelectControl = { control = it })
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) {
                 Row(
-                    Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup(),
-                    horizontalArrangement = Arrangement.Center,
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    PrimaryControls.forEach { option ->
-                        val selected = control == option
-                        Box(
-                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .clip(CircleShape)
-                                .selectable(selected = selected, role = Role.Tab, onClick = { control = option }),
-                            contentAlignment = Alignment.Center,
+                    AutoControl(state, video, sdr, analyzing)
+                    AdjustmentControl.entries.forEach { option ->
+                        val isSelected = option == selected
+                        Row(
+                            Modifier.clip(CircleShape)
+                                .background(if (isSelected) Selection else Color.Transparent)
+                                .selectable(isSelected, role = Role.Tab) {
+                                    selected = option
+                                    if (option == AdjustmentControl.Noise && noise?.unavailable == null) noise?.control?.select()
+                                }
+                                .sizeIn(minHeight = 48.dp)
+                                .padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                stringResource(option.label),
-                                modifier = Modifier
-                                    .background(if (selected) AdjustmentSelection else Color.Transparent, CircleShape)
-                                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                                color = if (selected) AdjustmentAccent else AdjustmentSecondaryText,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                            )
+                            val color = if (isSelected) Accent else SecondaryText
+                            AdjustmentIcon(option, color)
+                            Text(stringResource(option.label), color = color, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
-                MotionIconButton(onClose, Modifier.semantics { contentDescription = closeLabel }) {
-                    Image(painterResource(R.drawable.ic_viewer_adjust_close), null, Modifier.size(20.dp))
+                Row(
+                    Modifier.fillMaxWidth().height(52.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val control = noise?.control
+                    AdjustmentDial(
+                        selected,
+                        selected.value(state, control),
+                        enabled = selected != AdjustmentControl.Noise || noise != null && noise.unavailable == null,
+                        onChange = { selected.update(state, control, it) },
+                        onAdjusting = onAdjusting,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = {
+                        state.reset()
+                        control?.reset()
+                    }) {
+                        Text(stringResource(R.string.viewer_adjust_reset), color = PanelText, maxLines = 1)
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().height(48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CompareControl(onCompare)
+                    Text(
+                        text = when {
+                            working || selected == AdjustmentControl.Noise -> noiseMessage.orEmpty()
+                            autoMessage != null -> stringResource(autoMessage)
+                            else -> ""
+                        },
+                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                        color = SecondaryText,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (working) {
+                        TextButton(onClick = { noise?.control?.cancel() }) {
+                            Text(stringResource(R.string.viewer_sr_cancel), color = Accent)
+                        }
+                    }
+                    val close = stringResource(R.string.viewer_adjust_close)
+                    MotionIconButton(onClose, Modifier.size(48.dp).semantics { contentDescription = close }) {
+                        Image(painterResource(R.drawable.ic_viewer_adjust_close), null, Modifier.size(20.dp))
+                    }
                 }
             }
-            HorizontalDivider(color = AdjustmentDivider)
-            AdjustmentSlider(state, control)
-            if (smartLens != null) SmartLensControls(smartLens)
-            // Reserve space so analysis updates do not move the bottom-aligned controls.
-            Text(
-                text = message?.let { stringResource(it) }.orEmpty(),
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                color = AdjustmentSecondaryText,
-                style = MaterialTheme.typography.bodySmall,
-                minLines = 2,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
 
 @Composable
-private fun AdjustmentOptionsMenu(
-    state: ViewerAdjustmentState,
-    video: Boolean,
-    sdr: Boolean,
-    onSelectControl: (AdjustmentControl) -> Unit,
-) {
+private fun AutoControl(state: ViewerAdjustmentState, video: Boolean, sdr: Boolean, analyzing: Boolean) {
     var expanded by remember { mutableStateOf(false) }
-    var showAlgorithms by remember { mutableStateOf(false) }
-    val label = stringResource(R.string.viewer_adjust_options)
-    val dismiss = {
-        expanded = false
-        showAlgorithms = false
-    }
+    val haptics = LocalHapticFeedback.current
+    val algorithmLabel = stringResource(R.string.viewer_adjust_algorithm)
+    val analyzingLabel = stringResource(R.string.viewer_adjust_analyzing)
+    val enabledLabel = stringResource(if (state.automatic) R.string.viewer_adjust_on else R.string.viewer_adjust_off)
     Box {
-        MotionIconButton(
-            onClick = { expanded = true },
-            modifier = Modifier.semantics { contentDescription = label },
-        ) {
-            Canvas(Modifier.size(18.dp)) {
-                val left = Offset(size.width * 0.25f, size.height * 0.4f)
-                val right = Offset(size.width * 0.75f, left.y)
-                val tip = Offset(center.x, size.height * 0.65f)
-                drawLine(AdjustmentAccent, left, tip, 2.dp.toPx(), StrokeCap.Round)
-                drawLine(AdjustmentAccent, tip, right, 2.dp.toPx(), StrokeCap.Round)
-            }
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = dismiss,
-            containerColor = AdjustmentPanelColor,
-        ) {
-            if (showAlgorithms) {
-                EnhancementAlgorithm.entries.forEach { algorithm ->
-                    val reason = algorithm.unavailable(video, sdr)
-                    DropdownMenuItem(
-                        text = {
-                            Column {
-                                Text(
-                                    stringResource(algorithm.label),
-                                    color = if (algorithm == state.algorithm && reason == null) {
-                                        AdjustmentAccent
-                                    } else Color.Unspecified,
-                                )
-                                if (reason != null) {
-                                    Text(stringResource(reason), style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        },
-                        onClick = {
-                            state.algorithm = algorithm
-                            dismiss()
-                        },
-                        enabled = reason == null,
-                    )
+        Row(
+            Modifier.clip(CircleShape)
+                .background(if (state.automatic) Selection else Color.Transparent)
+                .combinedClickable(
+                    role = Role.Switch,
+                    onLongClickLabel = algorithmLabel,
+                    onLongClick = { expanded = true },
+                    onClick = {
+                        state.automatic = !state.automatic
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    },
+                )
+                .semantics {
+                    toggleableState = ToggleableState(state.automatic)
+                    stateDescription = if (analyzing) "$enabledLabel, $analyzingLabel" else enabledLabel
                 }
-            } else {
+                .sizeIn(minHeight = 48.dp)
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (analyzing) CircularProgressIndicator(Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp)
+            else AdjustmentIcon(null, if (state.automatic) Accent else SecondaryText)
+            Text(stringResource(R.string.viewer_adjust_auto), style = MaterialTheme.typography.labelMedium)
+        }
+        DropdownMenu(expanded, { expanded = false }, containerColor = PanelColor) {
+            EnhancementAlgorithm.entries.forEach { algorithm ->
+                val reason = algorithm.unavailable(video, sdr)
                 DropdownMenuItem(
                     text = {
                         Column {
-                            Text(stringResource(R.string.viewer_adjust_algorithm))
-                            Text(
-                                stringResource(state.algorithm.label),
-                                color = AdjustmentAccent,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
+                            Text(stringResource(algorithm.label), color = if (algorithm == state.algorithm) Accent else PanelText)
+                            if (reason != null) Text(stringResource(reason), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
                         }
                     },
-                    onClick = { showAlgorithms = true },
+                    enabled = reason == null,
+                    onClick = {
+                        state.algorithm = algorithm
+                        expanded = false
+                    },
                 )
-                AdditionalControls.forEach { option ->
-                    DropdownMenuItem(
-                        text = { Text(stringResource(option.label)) },
-                        onClick = {
-                            onSelectControl(option)
-                            dismiss()
-                        },
-                    )
-                }
             }
         }
     }
 }
 
 @Composable
-private fun AdjustmentChip(@StringRes label: Int, selected: Boolean, onClick: () -> Unit) {
-    val interactions = remember { MutableInteractionSource() }
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        interactionSource = interactions,
-        label = { Text(stringResource(label), Modifier.pressScale(interactions), color = AdjustmentText, maxLines = 1) },
-        shape = CircleShape,
-        border = BorderStroke(1.dp, if (selected) AdjustmentAccent else AdjustmentTrack),
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = Color.Transparent,
-            selectedContainerColor = AdjustmentSelection,
-        ),
+private fun AdjustmentDial(
+    control: AdjustmentControl,
+    value: Float,
+    enabled: Boolean,
+    onChange: (Float) -> Unit,
+    onAdjusting: (Boolean) -> Unit,
+    modifier: Modifier,
+) {
+    val label = stringResource(control.label)
+    val locale = LocalConfiguration.current.locales[0]
+    val formatter = remember(locale) { NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 } }
+    val readout = if (control == AdjustmentControl.Noise || control == AdjustmentControl.Strength) {
+        stringResource(R.string.viewer_adjust_percentage, (100f * value).roundToInt())
+    } else formatter.format(value.toDouble())
+    val range = control.range
+    val span = range.endInclusive - range.start
+    val change by rememberUpdatedState(onChange)
+    val adjusting by rememberUpdatedState(onAdjusting)
+    val currentValue by rememberUpdatedState(value)
+    val haptics = LocalHapticFeedback.current
+    val drag = remember(control) { DialDrag() }
+    fun set(value: Float, previous: Float) {
+        val next = value.coerceIn(range)
+        val neutral = control.neutral
+        if (previous != neutral && (next == neutral || (previous - neutral) * (next - neutral) < 0f)) {
+            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        }
+        change(next)
+    }
+    val dragState = rememberDraggableState { delta ->
+        if (drag.width > 0) {
+            drag.value = (drag.value + delta * span / drag.width).coerceIn(range)
+            val snapped = if (abs(drag.value - control.neutral) <= span / 125f) control.neutral else drag.value
+            set(snapped, drag.emitted)
+            drag.emitted = snapped
+        }
+    }
+    Column(
+        modifier.clip(RoundedCornerShape(10.dp))
+            .onSizeChanged { drag.width = it.width }
+            .draggable(
+                state = dragState,
+                orientation = Orientation.Horizontal,
+                enabled = enabled,
+                onDragStarted = {
+                    drag.value = currentValue
+                    drag.emitted = currentValue
+                    adjusting(true)
+                },
+                onDragStopped = { adjusting(false) },
+            )
+            .onKeyEvent { event ->
+                if (!enabled || event.type != KeyEventType.KeyDown) false else when (event.key) {
+                    Key.DirectionLeft -> {
+                        set(value - span / 100f, value)
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        set(value + span / 100f, value)
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .focusable(enabled)
+            .semantics {
+                contentDescription = label
+                stateDescription = readout
+                progressBarRangeInfo = ProgressBarRangeInfo(value, range)
+                if (enabled) setProgress {
+                    set(it, value)
+                    true
+                }
+            }
+            .padding(horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(readout, color = if (enabled) Accent else SecondaryText, style = MaterialTheme.typography.labelLarge)
+        Canvas(Modifier.fillMaxWidth().height(26.dp)) {
+            val spacing = 8.dp.toPx()
+            val tickPosition = (value - control.neutral) / (span / 100f)
+            val start = floor(tickPosition - size.width / (2 * spacing)).toInt()
+            for (tick in start..start + (size.width / spacing).toInt() + 2) {
+                val x = center.x + (tick - tickPosition) * spacing
+                val tall = tick % 5 == 0
+                val length = if (tall) 12.dp.toPx() else 6.dp.toPx()
+                drawLine(Track, Offset(x, center.y - length / 2), Offset(x, center.y + length / 2), 1.dp.toPx())
+            }
+            drawLine(Accent, Offset(center.x, 2.dp.toPx()), Offset(center.x, size.height - 2.dp.toPx()), 2.dp.toPx(), StrokeCap.Round)
+        }
+    }
+}
+
+private class DialDrag(var width: Int = 0, var value: Float = 0f, var emitted: Float = 0f)
+
+@Composable
+private fun CompareControl(onCompare: (Boolean) -> Unit) {
+    val compare by rememberUpdatedState(onCompare)
+    val scope = rememberCoroutineScope()
+    var accessibilityPreview by remember { mutableStateOf<Job?>(null) }
+    val label = stringResource(R.string.viewer_adjust_original)
+    val hint = stringResource(R.string.viewer_adjust_original_hint)
+    Text(
+        label,
+        Modifier.clip(CircleShape)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    accessibilityPreview?.cancel()
+                    compare(true)
+                    try {
+                        tryAwaitRelease()
+                    } finally {
+                        compare(false)
+                    }
+                })
+            }
+            .semantics {
+                role = Role.Button
+                onClick(hint) {
+                    accessibilityPreview?.cancel()
+                    accessibilityPreview = scope.launch {
+                        compare(true)
+                        try {
+                            delay(1_000)
+                        } finally {
+                            compare(false)
+                        }
+                    }
+                    true
+                }
+            }
+            .padding(horizontal = 10.dp, vertical = 16.dp),
+        color = Accent,
+        style = MaterialTheme.typography.labelMedium,
+        maxLines = 1,
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AdjustmentSlider(state: ViewerAdjustmentState, control: AdjustmentControl) {
-    val label = stringResource(control.label)
-    val value = control.value(state)
-    val locale = LocalConfiguration.current.locales[0]
-    val numberFormat = remember(locale) { NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 } }
-    val displayValue = if (control == AdjustmentControl.Strength) {
-        stringResource(R.string.viewer_adjust_percentage, (value * 100f).roundToInt())
-    } else {
-        numberFormat.format(value.toDouble())
-    }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (control in AdditionalControls) {
-            Text(
-                label,
-                Modifier.widthIn(max = 88.dp),
-                color = AdjustmentSecondaryText,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Slider(
-            value = value,
-            onValueChange = { control.update(state, it) },
-            modifier = Modifier.weight(1f).semantics { contentDescription = label },
-            valueRange = control.range,
-            thumb = {
-                Box(Modifier.size(12.dp).background(AdjustmentAccent, CircleShape))
-            },
-            track = {
-                Box(Modifier.fillMaxWidth().height(2.dp).background(AdjustmentTrack, CircleShape))
-            },
+private fun AdjustmentIcon(control: AdjustmentControl?, color: Color) {
+    Canvas(Modifier.size(16.dp)) {
+        val unit = size.width / 16
+        val stroke = Stroke(1.35f * unit)
+        fun line(x: Float, y: Float, endX: Float, endY: Float) = drawLine(
+            color, Offset(x * unit, y * unit), Offset(endX * unit, endY * unit), stroke.width, StrokeCap.Round,
         )
-        Text(
-            displayValue,
-            Modifier.widthIn(min = 40.dp),
-            color = AdjustmentSecondaryText,
-            style = MaterialTheme.typography.labelMedium,
-            textAlign = TextAlign.End,
-            maxLines = 1,
-        )
-        TextButton(onClick = state::reset) {
-            Text(stringResource(R.string.viewer_adjust_reset), color = AdjustmentText, maxLines = 1)
+        when (control) {
+            null -> {
+                line(8f, 2f, 8f, 14f)
+                line(2f, 8f, 14f, 8f)
+                line(4f, 4f, 12f, 12f)
+                line(12f, 4f, 4f, 12f)
+            }
+            AdjustmentControl.Brightness -> {
+                drawCircle(color, 3f * unit, style = stroke)
+                line(8f, 1f, 8f, 2f)
+                line(8f, 14f, 8f, 15f)
+                line(1f, 8f, 2f, 8f)
+                line(14f, 8f, 15f, 8f)
+            }
+            AdjustmentControl.Contrast, AdjustmentControl.Shadows, AdjustmentControl.Highlights -> {
+                drawCircle(color, 6f * unit, style = stroke)
+                val start = when (control) {
+                    AdjustmentControl.Shadows -> 0f
+                    AdjustmentControl.Highlights -> 180f
+                    else -> 90f
+                }
+                drawArc(color, start, 180f, true, Offset(2f * unit, 2f * unit), androidx.compose.ui.geometry.Size(12f * unit, 12f * unit))
+            }
+            AdjustmentControl.Gamma -> {
+                line(2f, 13f, 5f, 7f)
+                line(5f, 7f, 9f, 4f)
+                line(9f, 4f, 14f, 3f)
+            }
+            AdjustmentControl.Strength -> {
+                line(3f, 13f, 3f, 9f)
+                line(8f, 13f, 8f, 6f)
+                line(13f, 13f, 13f, 3f)
+            }
+            AdjustmentControl.Noise -> {
+                for (x in 1..3) for (y in 1..3) {
+                    drawCircle(color, (if (x == 2 && y == 2) 1.75f else 0.85f) * unit, Offset(x * 4f * unit, y * 4f * unit))
+                }
+            }
         }
     }
 }
