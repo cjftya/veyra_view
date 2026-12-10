@@ -53,17 +53,15 @@ internal class LicenseRepository(private val assets: AssetManager) {
         }
     }
 
-    suspend fun readDocuments(entry: LicenseEntry): List<List<String>?> = withContext(Dispatchers.IO) {
-        entry.documents.map { document ->
-            try {
-                reader(document.path).useLines { lines ->
-                    lines.chunked(20).map { it.joinToString("\n") }.toList().takeIf { blocks ->
-                        blocks.any(String::isNotBlank)
-                    }
-                }
-            } catch (_: IOException) {
-                null
+    suspend fun readDocument(document: LicenseDocument): Result<List<String>> = withContext(Dispatchers.IO) {
+        try {
+            val blocks = reader(document.path).useLines { lines ->
+                lines.chunked(20).map { it.joinToString("\n") }.toList()
             }
+            if (blocks.none(String::isNotBlank)) throw IOException("Empty notice: ${document.path}")
+            Result.success(blocks)
+        } catch (error: IOException) {
+            Result.failure(error)
         }
     }
 

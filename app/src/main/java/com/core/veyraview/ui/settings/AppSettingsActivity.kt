@@ -14,7 +14,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -26,16 +25,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,13 +42,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.core.veyraview.BuildConfig
 import com.core.veyraview.R
@@ -113,11 +106,28 @@ private enum class SettingsPage(val title: Int) {
 private fun AppSettings(access: MediaAccess, onClose: () -> Unit, onManagePermissions: () -> Unit) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.Home) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedDocumentPath by rememberSaveable { mutableStateOf<String?>(null) }
     val stateHolder = rememberSaveableStateHolder()
     val context = LocalContext.current
     val repository = remember(context.assets) { LicenseRepository(context.assets) }
+    val showingLicenses = page == SettingsPage.Licenses
+    val index by produceState<Result<List<LicenseEntry>>?>(null, showingLicenses, repository) {
+        if (showingLicenses && value?.isSuccess != true) value = repository.readIndex()
+    }
+    val entries = index?.getOrNull()
+    val selectedEntry = entries?.find { it.id == selectedId }
+    val selectedDocument = selectedEntry?.documents?.find { it.path == selectedDocumentPath }
+    val title = when {
+        showingLicenses && selectedDocument != null -> stringResource(selectedDocument.type.title)
+        showingLicenses && selectedEntry != null -> selectedEntry.displayTitle()
+        else -> stringResource(page.title)
+    }
     val goBack = {
         when {
+            selectedDocumentPath != null -> {
+                stateHolder.removeState("document/$selectedId/$selectedDocumentPath")
+                selectedDocumentPath = null
+            }
             selectedId != null -> {
                 stateHolder.removeState("detail/${selectedId}")
                 selectedId = null
@@ -146,7 +156,7 @@ private fun AppSettings(access: MediaAccess, onClose: () -> Unit, onManagePermis
                         Icon(painterResource(R.drawable.ic_settings_back), stringResource(R.string.settings_back))
                     }
                     Text(
-                        stringResource(page.title),
+                        title,
                         Modifier.padding(vertical = 8.dp).semantics { heading() },
                         style = MaterialTheme.typography.titleLarge,
                     )
@@ -172,24 +182,19 @@ private fun AppSettings(access: MediaAccess, onClose: () -> Unit, onManagePermis
                 }
                 SettingsPage.Permissions -> PermissionSettings(access, modifier, onManagePermissions)
                 SettingsPage.Licenses -> {
-                    val index by produceState<Result<List<LicenseEntry>>?>(null, repository) {
-                        value = repository.readIndex()
-                    }
-                    val entries = index?.getOrNull()
-                    val detailId = selectedId
                     when {
                         index == null -> LicenseMessage(R.string.licenses_loading, modifier)
                         entries == null -> LicenseMessage(R.string.licenses_index_error, modifier)
-                        detailId == null -> stateHolder.SaveableStateProvider("licenses") {
+                        selectedId == null -> stateHolder.SaveableStateProvider("licenses") {
                             LicenseList(entries, modifier) { selectedId = it }
                         }
-                        else -> stateHolder.SaveableStateProvider("detail/$detailId") {
-                            val entry = entries.find { it.id == detailId }
-                            if (entry == null) {
-                                LicenseMessage(R.string.licenses_entry_error, modifier)
-                            } else {
-                                LicenseDetail(entry, repository, modifier)
-                            }
+                        selectedEntry == null -> LicenseMessage(R.string.licenses_entry_error, modifier)
+                        selectedDocumentPath == null -> stateHolder.SaveableStateProvider("detail/${selectedEntry.id}") {
+                            LicenseDetail(selectedEntry, modifier) { selectedDocumentPath = it }
+                        }
+                        selectedDocument == null -> LicenseMessage(R.string.licenses_entry_error, modifier)
+                        else -> stateHolder.SaveableStateProvider("document/${selectedEntry.id}/${selectedDocument.path}") {
+                            LicenseDocumentPage(selectedEntry, selectedDocument, repository, modifier)
                         }
                     }
                 }
@@ -224,114 +229,7 @@ private fun permissionStatus(granted: Boolean, selected: Boolean): Int = when {
 }
 
 @Composable
-private fun LicenseList(entries: List<LicenseEntry>, modifier: Modifier, onSelect: (String) -> Unit) {
-    LazyColumn(modifier, contentPadding = PaddingValues(bottom = 16.dp)) {
-        item { Text(stringResource(R.string.licenses_intro), Modifier.padding(16.dp)) }
-        for (category in LicenseCategory.entries) {
-            val group = entries.filter { it.category == category }
-            if (group.isEmpty()) continue
-            item { SectionHeading(stringResource(category.title)) }
-            items(group, key = { it.id }) { entry ->
-                SettingsRow(
-                    entry.displayTitle(),
-                    listOfNotNull(entry.upstreamName.takeIf { it != entry.displayName }, entry.license)
-                        .joinToString(" · "),
-                    onClick = { onSelect(entry.id) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun LicenseDetail(entry: LicenseEntry, repository: LicenseRepository, modifier: Modifier) {
-    val documents by produceState<List<List<String>?>?>(null, entry, repository) {
-        value = repository.readDocuments(entry)
-    }
-    val loaded = documents
-    if (loaded == null) {
-        LicenseMessage(R.string.licenses_loading, modifier)
-        return
-    }
-    val uriHandler = LocalUriHandler.current
-    var linkError by remember { mutableStateOf(false) }
-    LazyColumn(modifier, contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { SectionHeading(entry.displayTitle()) }
-        if (entry.upstreamName != entry.displayName) item { DetailText(entry.upstreamName) }
-        entry.license?.let { item { DetailText(it) } }
-        entry.revision?.let { item { DetailText(it) } }
-        if (entry.components.isNotEmpty()) {
-            item { SectionHeading(stringResource(R.string.licenses_component_versions)) }
-            items(entry.components) { DetailText(it) }
-        }
-        if (entry.sources.isNotEmpty()) {
-            item { SectionHeading(stringResource(R.string.licenses_sources)) }
-            items(entry.sources) { url ->
-                TextButton(onClick = {
-                    linkError = try {
-                        uriHandler.openUri(url)
-                        false
-                    } catch (_: IllegalArgumentException) {
-                        true
-                    }
-                }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(url) }
-            }
-            if (linkError) item { DetailText(stringResource(R.string.licenses_link_error)) }
-        }
-        noticeDocuments(entry, loaded)
-    }
-}
-
-private fun LazyListScope.noticeDocuments(entry: LicenseEntry, documents: List<List<String>?>) {
-    entry.documents.zip(documents).forEach { (document, blocks) ->
-        item(key = "title/${document.path}") {
-            val heading = stringResource(document.type.title)
-            SectionHeading(listOfNotNull(heading, document.name).joinToString(" · "))
-        }
-        if (blocks == null) {
-            item { DetailText(stringResource(R.string.licenses_document_error, document.path)) }
-        } else {
-            items(blocks.size, key = { "text/${document.path}/$it" }) { index ->
-                SelectionContainer {
-                    Text(
-                        blocks[index],
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LicenseEntry.displayTitle(): String = when (id) {
-    "adaptive-lut" -> stringResource(R.string.licenses_adaptive_lut)
-    else -> displayName
-}
-
-@Composable
-private fun LicenseMessage(message: Int, modifier: Modifier) {
-    LazyColumn(modifier) { item { DetailText(stringResource(message)) } }
-}
-
-@Composable
-private fun SectionHeading(title: String) {
-    Text(
-        title,
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp).semantics { heading() },
-        color = MaterialTheme.colorScheme.primary,
-        style = MaterialTheme.typography.titleMedium,
-    )
-}
-
-@Composable
-private fun DetailText(text: String) {
-    Text(text, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-}
-
-@Composable
-private fun SettingsRow(title: String, description: String? = null, onClick: (() -> Unit)? = null) {
+internal fun SettingsRow(title: String, description: String? = null, onClick: (() -> Unit)? = null) {
     val interaction = if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).then(interaction).padding(horizontal = 16.dp, vertical = 12.dp),
