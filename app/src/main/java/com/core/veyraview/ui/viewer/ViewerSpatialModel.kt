@@ -51,6 +51,7 @@ internal class SpatialCoefficients(
     @RequiresApi(26)
     fun toResult(): EnhancementResult = measureEnhancement("spatial_atlas_build") {
         val hdr = algorithm == EnhancementAlgorithm.HdrNet
+        val atlasValues = if (hdr) values else limitSvdSpatialResidual(values)
         val columns = if (hdr) HdrGridEdge else SvdLutEdge
         val rows = if (hdr) 4 * HdrGridDepth * HdrGridEdge else SvdAtlasRows
         val bitmap = Bitmap.createBitmap(columns, rows, Bitmap.Config.RGBA_F16)
@@ -60,9 +61,9 @@ internal class SpatialCoefficients(
                 bytes.position(y * bitmap.rowBytes)
                 for (x in 0 until columns) {
                     val index = (y * columns + x) * 3
-                    bytes.putShort(Half.toHalf(values[index]))
-                    bytes.putShort(Half.toHalf(values[index + 1]))
-                    bytes.putShort(Half.toHalf(values[index + 2]))
+                    bytes.putShort(Half.toHalf(atlasValues[index]))
+                    bytes.putShort(Half.toHalf(atlasValues[index + 1]))
+                    bytes.putShort(Half.toHalf(atlasValues[index + 2]))
                     bytes.putShort(0x3c00.toShort())
                 }
             }

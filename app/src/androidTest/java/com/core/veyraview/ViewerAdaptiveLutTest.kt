@@ -66,7 +66,8 @@ class ViewerAdaptiveLutTest {
             val rgb = rendered.copy(Bitmap.Config.ARGB_8888, false)
             val left = android.graphics.Color.red(rgb.getPixel(12, 15))
             val right = android.graphics.Color.red(rgb.getPixel(82, 15))
-            org.junit.Assert.assertTrue("${coefficients.algorithm}: $left vs $right", right - left > 65)
+            val minimumDifference = if (coefficients.algorithm == EnhancementAlgorithm.HdrNet) 65 else 10
+            org.junit.Assert.assertTrue("${coefficients.algorithm}: $left vs $right", right - left > minimumDifference)
             rgb.recycle()
             rendered.recycle()
             checkNotNull(result.spatial).atlas.recycle()

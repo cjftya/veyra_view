@@ -45,7 +45,8 @@ internal val HdrNetShader: String = SrgbTransferShader + """
 """
 
 // SVDLUT's ICCV 2025 reference kernel (Apache-2.0), adapted to the app's AGSL pipeline.
-// Uses floating-point X/Y normalization as specified in the paper.
+// Uses continuous X/Y coordinates. The FiveK sRGB checkpoint's spatial residual is
+// limited around its reference coordinate before the atlas reaches the shader.
 // Each plane stores the contributions to R/G/B after folding the predicted linear weights.
 internal val SvdLutShader: String = SrgbTransferShader + """
     uniform shader spatialAtlas;
@@ -66,9 +67,13 @@ internal val SvdLutShader: String = SrgbTransferShader + """
         float3 yc = float3(svdPlane(float2(uv.y, c.r), 17.0, 34.0).r,
                            svdPlane(float2(uv.y, c.g), 17.0, 34.0).g,
                            svdPlane(float2(uv.y, c.b), 17.0, 34.0).b);
-        return spatialDecode(svdPlane(uv, 17.0, 0.0) + xc + yc + svdBias +
-                             svdPlane(c.rg, 33.0, 51.0) + svdPlane(c.rb, 33.0, 84.0) +
-                             svdPlane(c.gb, 33.0, 117.0));
+        float3 mapped = svdPlane(uv, 17.0, 0.0) + xc + yc + svdBias +
+                        svdPlane(c.rg, 33.0, 51.0) + svdPlane(c.rb, 33.0, 84.0) +
+                        svdPlane(c.gb, 33.0, 117.0);
+        // Roll off large corrections smoothly in encoded sRGB while retaining headroom.
+        float3 delta = mapped - c;
+        float3 headroom = min(mix(c, 1.0 - c, step(0.0, delta)), 0.35);
+        return spatialDecode(c + delta * headroom / max(headroom + abs(delta), 0.00001));
     }
 """
 
