@@ -29,7 +29,6 @@
     <string name="viewer_adjust_options">보정 옵션</string>
     <string name="viewer_adjust_close">조정 닫기</string>
     <string name="viewer_adjust_auto">자동</string>
-    <string name="viewer_adjust_original">원본</string>
     <string name="viewer_adjust_brightness">밝기</string>
     <string name="viewer_adjust_contrast">대비</string>
     <string name="viewer_adjust_gamma">감마</string>

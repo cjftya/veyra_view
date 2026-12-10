@@ -203,7 +203,7 @@ internal fun ViewerMediaInfo(
                     )
                     if (exposure.isNotEmpty()) Text(exposure.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
                 }
-                if (!adjustments.original && (adjustments.automatic || adjustments.manual != ViewerAdjustments.Original)) {
+                if (adjustments.automatic || adjustments.manual != ViewerAdjustments.Original) {
                     Text(stringResource(R.string.viewer_adjust), style = MaterialTheme.typography.titleMedium)
                     if (adjustments.automatic) Text(stringResource(R.string.viewer_adjust_auto))
                     if (adjustments.manual != ViewerAdjustments.Original) {

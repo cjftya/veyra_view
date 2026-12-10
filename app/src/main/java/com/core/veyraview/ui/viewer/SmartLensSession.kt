@@ -195,7 +195,6 @@ internal fun rememberSmartLens(
     fit: Size,
     transform: ViewerTransform,
     transforming: Boolean,
-    compareOriginal: Boolean,
 ): SmartLensUi {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalView.current.findViewTreeLifecycleOwner()?.lifecycle
@@ -341,8 +340,8 @@ internal fun rememberSmartLens(
             }
         }
     }
-    val visible = completed?.takeIf { canRun && !compareOriginal && it.first.frame == frame }
-    val reticle = circle?.takeIf { availability == null && !compareOriginal }
+    val visible = completed?.takeIf { canRun && it.first.frame == frame }
+    val reticle = circle?.takeIf { availability == null }
     return SmartLensUi(
         control, models.keys, availability, area, reticle, visible?.second,
         selectionApplied = visible != null && visible.first.area == area,

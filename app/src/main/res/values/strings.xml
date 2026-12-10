@@ -50,7 +50,6 @@
     <string name="viewer_adjust_options">Adjustment options</string>
     <string name="viewer_adjust_close">Close adjustments</string>
     <string name="viewer_adjust_auto">Auto</string>
-    <string name="viewer_adjust_original">Original</string>
     <string name="viewer_adjust_brightness">Brightness</string>
     <string name="viewer_adjust_contrast">Contrast</string>
     <string name="viewer_adjust_gamma">Gamma</string>
