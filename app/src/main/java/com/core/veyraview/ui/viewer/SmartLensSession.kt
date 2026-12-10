@@ -5,6 +5,8 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.AnimatedImageDrawable
+import android.os.Build
+import android.os.PowerManager
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -223,21 +225,39 @@ internal fun rememberSmartLens(
             if (event == Lifecycle.Event.ON_PAUSE) {
                 foreground = false
                 control.clear()
+                requestSmartLensInferenceRelease()
             }
         }
         val memory = object : ComponentCallbacks2 {
             override fun onTrimMemory(level: Int) {
-                if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) control.clear()
+                if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+                    control.clear()
+                    requestSmartLensInferenceRelease()
+                }
             }
-            override fun onLowMemory() { control.clear() }
+            override fun onLowMemory() {
+                control.clear()
+                requestSmartLensInferenceRelease()
+            }
             override fun onConfigurationChanged(newConfig: Configuration) = Unit
         }
+        val power = if (Build.VERSION.SDK_INT >= 33) context.getSystemService(PowerManager::class.java) else null
+        val thermalListener = if (Build.VERSION.SDK_INT >= 33) {
+            PowerManager.OnThermalStatusChangedListener { status ->
+                if (status >= PowerManager.THERMAL_STATUS_SEVERE) control.clear()
+                if (status > PowerManager.THERMAL_STATUS_LIGHT) requestSmartLensInferenceRelease()
+            }.also { power?.addThermalStatusListener(context.mainExecutor, it) }
+        } else null
         lifecycle?.addObserver(observer)
         context.registerComponentCallbacks(memory)
         onDispose {
+            if (Build.VERSION.SDK_INT >= 33 && thermalListener != null) {
+                power?.removeThermalStatusListener(thermalListener)
+            }
             context.unregisterComponentCallbacks(memory)
             lifecycle?.removeObserver(observer)
             control.clear()
+            requestSmartLensInferenceRelease()
         }
     }
     val circle = if (control.scope == SmartLensScope.Lens && control.mode != SmartLensMode.Off && !viewport.isEmpty()) {
