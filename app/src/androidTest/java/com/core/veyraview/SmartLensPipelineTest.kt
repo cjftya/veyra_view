@@ -25,10 +25,14 @@ import com.core.veyraview.ui.viewer.SmartLensMode
 import com.core.veyraview.ui.viewer.SmartLensPhoto
 import com.core.veyraview.ui.viewer.SmartLensResult
 import com.core.veyraview.ui.viewer.SmartLensStatus
+import com.core.veyraview.ui.viewer.prepareSmartLensModel
+import com.core.veyraview.ui.viewer.releaseSmartLensInference
+import com.core.veyraview.ui.viewer.viewerInferenceLock
 import com.core.veyraview.ui.viewer.readSmartLensModels
 import com.core.veyraview.ui.viewer.runSmartLens
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.withLock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -118,7 +122,7 @@ class SmartLensPipelineTest {
     fun ultraBundledModelRunsAndFeathers() = assertBundledModel(SmartLensMode.Ultra)
 
     @Test
-    fun repeatedModelSessionsReleaseCopiedAssets() = runBlocking {
+    fun repeatedModelSessionsRetainVerifiedFiles() = runBlocking {
         val models = readSmartLensModels(context).values.toList()
         assumeTrue(models.isNotEmpty())
         val frame = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
@@ -129,7 +133,7 @@ class SmartLensPipelineTest {
             val before = sample()
             val peak = before.toMutableList()
             val started = SystemClock.elapsedRealtime()
-            repeat(20) { index ->
+            repeat(30) { index ->
                 val model = models[index % models.size]
                 runSmartLens(
                     context, model, SmartLensArea(Rect(0f, 0f, 1f, 1f), null), Size(72f, 72f),
@@ -146,9 +150,32 @@ class SmartLensPipelineTest {
                 "SmartLensTest",
                 "java/native/pss bytes baseline=$before peak-at-tile-end=$peak after=${sample()} elapsed-ms=${SystemClock.elapsedRealtime() - started}",
             )
-            assertTrue(File(context.cacheDir, "smart-lens-models").listFiles().isNullOrEmpty())
+            viewerInferenceLock.withLock {
+                releaseSmartLensInference()
+                for (model in models) assertTrue(model.verifies(prepareSmartLensModel(context, model)))
+                assertTrue(File(context.cacheDir, "smart-lens-models").listFiles().orEmpty().none { it.extension == "pending" })
+            }
         } finally {
             frame.recycle()
+        }
+    }
+
+    @Test
+    fun sameSizeCorruptionIsReplacedAndOldVersionIsRemoved() = runBlocking {
+        val model = readSmartLensModels(context).getValue(SmartLensMode.Fast)
+        viewerInferenceLock.withLock {
+            releaseSmartLensInference()
+            val cached = prepareSmartLensModel(context, model)
+            val stale = File(cached.parentFile, "smart-lens-fast-stale.onnx").apply { writeText("stale") }
+            java.io.RandomAccessFile(cached, "rw").use { stream ->
+                val value = stream.readUnsignedByte()
+                stream.seek(0)
+                stream.writeByte(value xor 0xff)
+            }
+            assertFalse(model.verifies(cached))
+            assertEquals(cached, prepareSmartLensModel(context, model))
+            assertTrue(model.verifies(cached))
+            assertFalse(stale.exists())
         }
     }
 

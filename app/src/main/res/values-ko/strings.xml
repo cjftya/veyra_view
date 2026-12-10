@@ -69,4 +69,6 @@
     <string name="viewer_sr_media_unsupported">이 미디어는 AI 화질 개선을 지원하지 않습니다.</string>
     <string name="viewer_sr_failed">현재 화면의 화질을 개선하지 못했습니다.</string>
     <string name="viewer_sr_resources">메모리 또는 발열 제한으로 AI 처리를 중단했습니다.</string>
+    <string name="viewer_sr_probe_time">%1$s · %2$d ms</string>
+    <string name="viewer_sr_probe_fallback">%1$s 대체 실행 · %2$d ms</string>
 </resources>

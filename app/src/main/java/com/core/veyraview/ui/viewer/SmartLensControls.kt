@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.core.veyraview.BuildConfig
 import com.core.veyraview.R
 import com.core.veyraview.ui.pressScale
 import kotlin.math.roundToInt
@@ -89,6 +90,23 @@ internal fun SmartLensControls(ui: SmartLensUi) {
     description?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
     if (ui.availability != null) Text(stringResource(ui.availability), style = MaterialTheme.typography.bodySmall)
     if (state.mode == SmartLensMode.Off) return
+    if (BuildConfig.SMART_LENS_QNN_PROBE) {
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            listOf(SmartLensBackend.Cpu, SmartLensBackend.QnnHtp, SmartLensBackend.QnnGpu).forEach { backend ->
+                FilterChip(
+                    selected = state.probeBackend == backend,
+                    enabled = !state.status.isWorking(),
+                    onClick = { state.selectProbeBackend(backend) },
+                    label = { Text(probeBackendLabel(backend)) },
+                )
+            }
+        }
+        state.probeResult?.let { result ->
+            val label = probeBackendLabel(result.backend)
+            val labelRes = if (result.usedFallback) R.string.viewer_sr_probe_fallback else R.string.viewer_sr_probe_time
+            Text(stringResource(labelRes, label, result.elapsedMillis), style = MaterialTheme.typography.bodySmall)
+        }
+    }
     Row {
         TextButton(enabled = state.scope != SmartLensScope.Lens, onClick = { state.selectScope(SmartLensScope.Lens) }) {
             Text(stringResource(R.string.viewer_sr_lens))
@@ -111,6 +129,13 @@ internal fun SmartLensControls(ui: SmartLensUi) {
             Text(stringResource(R.string.viewer_sr_apply), Modifier.pressScale(applyInteractions))
         }
     }
+}
+
+private fun probeBackendLabel(backend: SmartLensBackend): String = when (backend) {
+    SmartLensBackend.Cpu -> "CPU"
+    SmartLensBackend.Xnnpack -> "XNNPACK"
+    SmartLensBackend.QnnHtp -> "NPU"
+    SmartLensBackend.QnnGpu -> "GPU"
 }
 
 @Composable

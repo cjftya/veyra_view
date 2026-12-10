@@ -2,8 +2,11 @@ package com.core.veyraview.ui.viewer
 
 import ai.onnxruntime.OnnxJavaType
 import android.content.Context
+import com.core.veyraview.BuildConfig
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
+import java.io.InputStream
 import java.security.MessageDigest
 import java.util.Properties
 import kotlinx.coroutines.currentCoroutineContext
@@ -22,28 +25,76 @@ internal data class SmartLensModel(
     val outputType: OnnxJavaType,
     val bytes: Long,
     val sha256: String,
+    val diagnosticFile: File? = null,
 ) {
     private val asset = "smart_lens/${mode.name.lowercase()}.onnx"
 
     suspend fun copyTo(context: Context, file: File) {
-        val coroutine = currentCoroutineContext()
-        val digest = MessageDigest.getInstance("SHA-256")
-        var length = 0L
-        context.assets.open(asset).use { input ->
+        val source = diagnosticFile
+        check(source == null || BuildConfig.DEBUG)
+        val input = source?.inputStream() ?: context.assets.open(asset)
+        input.use { stream ->
             file.outputStream().use { output ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    coroutine.ensureActive()
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    length += read
-                    require(length <= bytes)
-                    digest.update(buffer, 0, read)
-                    output.write(buffer, 0, read)
-                }
+                require(verifyModelBytes(stream) { buffer, read -> output.write(buffer, 0, read) })
             }
         }
-        require(length == bytes && digest.digest().joinToString("") { "%02x".format(it) } == sha256)
+    }
+
+    suspend fun verifies(file: File): Boolean =
+        file.isFile && file.length() == bytes && file.inputStream().use { verifyModelBytes(it) }
+
+    private suspend fun verifyModelBytes(
+        input: InputStream,
+        consume: (ByteArray, Int) -> Unit = { _, _ -> },
+    ): Boolean {
+        val coroutine = currentCoroutineContext()
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        var length = 0L
+        while (true) {
+            coroutine.ensureActive()
+            val read = input.read(buffer)
+            if (read < 0) break
+            length += read
+            if (length > bytes) return false
+            digest.update(buffer, 0, read)
+            consume(buffer, read)
+        }
+        return length == bytes && digest.digest().joinToString("") { "%02x".format(it) } == sha256
+    }
+}
+
+// Called under viewerInferenceLock. A cancelled or interrupted copy never replaces a verified model.
+internal suspend fun prepareSmartLensModel(context: Context, model: SmartLensModel): File {
+    val directory = File(context.cacheDir, "smart-lens-models")
+    if (!directory.isDirectory && !directory.mkdir()) throw SmartLensResourcesUnavailable()
+    val prefix = if (model.diagnosticFile == null) "smart-lens-${model.mode.name.lowercase()}-" else "smart-lens-diagnostic-"
+    val cached = File(directory, "$prefix${model.sha256}.onnx")
+    directory.listFiles()?.forEach { entry ->
+        if ((entry.name.startsWith(prefix) && entry != cached && entry.extension == "onnx") ||
+            (entry.name.startsWith("smart-lens-") && entry.extension == "pending")
+        ) entry.delete()
+    }
+    try {
+        if (model.verifies(cached)) return cached
+    } catch (_: IOException) {
+        // Android can evict a cache file between the size check and open.
+    }
+    cached.delete()
+    val requiredSpace = model.bytes * 2
+    if (directory.usableSpace < requiredSpace) {
+        directory.listFiles { entry -> entry.name.startsWith("smart-lens-") && entry.extension == "onnx" }
+            ?.forEach { it.delete() }
+        if (directory.usableSpace < requiredSpace) throw SmartLensResourcesUnavailable()
+    }
+    val temporary = File.createTempFile(prefix, ".pending", directory)
+    try {
+        model.copyTo(context, temporary)
+        currentCoroutineContext().ensureActive()
+        if (!temporary.renameTo(cached)) throw IOException("Cannot publish verified Smart Lens model")
+        return cached
+    } finally {
+        temporary.delete()
     }
 }
 

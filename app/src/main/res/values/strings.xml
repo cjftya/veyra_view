@@ -90,4 +90,6 @@
     <string name="viewer_sr_media_unsupported">AI enhancement is unavailable for this media.</string>
     <string name="viewer_sr_failed">Could not enhance this view.</string>
     <string name="viewer_sr_resources">AI stopped to limit memory or heat.</string>
+    <string name="viewer_sr_probe_time">%1$s · %2$d ms</string>
+    <string name="viewer_sr_probe_fallback">%1$s fallback · %2$d ms</string>
 </resources>
