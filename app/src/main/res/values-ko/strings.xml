@@ -43,10 +43,9 @@
     <string name="viewer_adjust_svdlut">SVDLUT</string>
     <string name="viewer_adjust_local_model_required">이 알고리즘을 사용하려면 로컬 모델을 설치해 주세요.</string>
     <string name="viewer_model_download">모델 다운로드</string>
-    <string name="viewer_model_download_hint">신뢰할 수 있는 Veyra View용 모델 ZIP의 HTTPS 링크를 입력해 주세요.</string>
-    <string name="viewer_model_download_link">모델 ZIP 링크</string>
+    <string name="viewer_model_download_hint">기존 Veyra View 테스트 릴리즈에서 HDRNet과 SVDLUT를 함께 가져와요. 약 53MB를 다운로드해요.</string>
     <string name="viewer_model_downloading">모델을 내려받아 확인하고 있어요…</string>
-    <string name="viewer_model_download_failed">모델을 설치하지 못했어요. 다운로드 링크와 모델 ZIP을 확인해 주세요.</string>
+    <string name="viewer_model_download_failed">모델을 설치하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.</string>
     <string name="viewer_adjust_spatial_video_constrained">영상의 공간 보정이 지연돼요. AI 적응형 3D LUT를 선택해 주세요.</string>
     <string name="viewer_adjust_adaptive_lut">AI 적응형 3D LUT</string>
     <string name="viewer_adjust_shadows">그림자</string>

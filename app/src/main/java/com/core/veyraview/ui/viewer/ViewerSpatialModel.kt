@@ -120,7 +120,13 @@ private fun openSelectedSpatialModel(context: Context, algorithm: EnhancementAlg
         releaseSpatialModel()
         val directory = File(context.filesDir, ModelFolder)
         val installed = File(directory, spatialModelInstallName(algorithm))
-        SpatialModel(installed.takeIf(File::isDirectory) ?: directory, algorithm).also { spatialSession = it }
+        val downloaded = File(directory, DownloadedSpatialModelFolder)
+        val modelDirectory = when {
+            installed.isDirectory -> installed
+            downloaded.isDirectory -> downloaded
+            else -> directory
+        }
+        SpatialModel(modelDirectory, algorithm).also { spatialSession = it }
     }
 }
 

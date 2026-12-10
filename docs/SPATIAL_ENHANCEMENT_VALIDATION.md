@@ -31,15 +31,7 @@ python scripts/export_svdlut.py \
 
 ### 앱에서 다운로드
 
-각 모델의 파일을 ZIP의 최상위에 넣어요. 파일을 폴더로 감싸지 말고, 알고리즘별로 ZIP을 따로 만들어요.
-
-```sh
-cd ../spatial-models
-zip hdrnet-model.zip hdrnet.onnx hdrnet-guide.f32
-zip svdlut-model.zip svdlut.onnx
-```
-
-권한이 있는 HTTPS 저장소에 ZIP을 올린 뒤, 뷰어에서 자동 보정을 켜고 알고리즘을 선택해요. **모델 다운로드**에 해당 ZIP의 직접 링크를 붙여 넣으면 앱이 모델을 확인하고 내부 저장소에 설치해요. 공개 기본 다운로드 URL은 제공하지 않아요. 설치한 모델은 이후 오프라인에서도 사용할 수 있어요.
+뷰어에서 자동 보정을 켜고 HDRNet 또는 SVDLUT를 선택한 뒤 **모델 다운로드**를 눌러요. 앱은 기존 v1.0.3 HDR 테스트 APK를 다운로드하고 SHA-256을 검증한 뒤, 두 알고리즘의 모델 파일만 내부 저장소에 저장해요. 약 53MB를 한 번 받고 이후에는 오프라인에서 사용할 수 있어요. 이전 APK 자체는 설치하지 않아요.
 
 ### 디버그 앱에 ADB로 설치
 

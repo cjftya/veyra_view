@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -38,7 +37,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -83,7 +81,6 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.core.veyraview.R
@@ -301,7 +298,6 @@ internal fun ViewerAdjustmentPanel(
     }
     if (showModelDownload) {
         SpatialModelDownloadDialog(
-            algorithm = state.algorithm,
             onClose = { showModelDownload = false },
             onInstalled = {
                 showModelDownload = false
@@ -313,13 +309,11 @@ internal fun ViewerAdjustmentPanel(
 
 @Composable
 private fun SpatialModelDownloadDialog(
-    algorithm: EnhancementAlgorithm,
     onClose: () -> Unit,
     onInstalled: () -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    var link by remember { mutableStateOf("") }
     var running by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     AlertDialog(
@@ -328,17 +322,6 @@ private fun SpatialModelDownloadDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.viewer_model_download_hint))
-                OutlinedTextField(
-                    value = link,
-                    onValueChange = {
-                        link = it
-                        failed = false
-                    },
-                    enabled = !running,
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.viewer_model_download_link)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                )
                 if (running || failed) {
                     Text(
                         stringResource(
@@ -351,13 +334,13 @@ private fun SpatialModelDownloadDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = !running && link.trim().startsWith("https://", ignoreCase = true),
+                enabled = !running,
                 onClick = {
                     running = true
                     failed = false
                     scope.launch {
                         try {
-                            installSpatialModel(context, algorithm, link)
+                            downloadSpatialModels(context)
                             onInstalled()
                         } catch (error: CancellationException) {
                             throw error

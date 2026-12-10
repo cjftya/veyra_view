@@ -64,10 +64,9 @@
     <string name="viewer_adjust_svdlut">SVDLUT</string>
     <string name="viewer_adjust_local_model_required">Install the local model to use this algorithm.</string>
     <string name="viewer_model_download">Download model</string>
-    <string name="viewer_model_download_hint">Enter the HTTPS link to a trusted Veyra View model ZIP.</string>
-    <string name="viewer_model_download_link">Model ZIP link</string>
+    <string name="viewer_model_download_hint">Download both HDRNet and SVDLUT from the existing Veyra View test release. The download is about 53 MB.</string>
     <string name="viewer_model_downloading">Downloading and verifying the model…</string>
-    <string name="viewer_model_download_failed">Could not install the model. Check the download link and model ZIP.</string>
+    <string name="viewer_model_download_failed">Could not install the models. Check your internet connection and try again.</string>
     <string name="viewer_adjust_spatial_video_constrained">Spatial adjustment can’t keep up. Select AI Adaptive 3D LUT.</string>
     <string name="viewer_adjust_adaptive_lut">AI Adaptive 3D LUT</string>
     <string name="viewer_adjust_shadows">Shadows</string>
