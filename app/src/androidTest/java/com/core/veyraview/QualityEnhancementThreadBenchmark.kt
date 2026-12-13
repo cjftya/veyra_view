@@ -18,15 +18,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
-import com.core.veyraview.ui.viewer.SmartLensBackend
-import com.core.veyraview.ui.viewer.SmartLensMeasurement
-import com.core.veyraview.ui.viewer.SmartLensModel
-import com.core.veyraview.ui.viewer.SmartLensPhoto
-import com.core.veyraview.ui.viewer.SmartLensResult
-import com.core.veyraview.ui.viewer.SmartLensStage
-import com.core.veyraview.ui.viewer.readSmartLensModel
-import com.core.veyraview.ui.viewer.runSmartLens
-import com.core.veyraview.ui.viewer.smartLensThreadCandidates
+import com.core.veyraview.ui.viewer.QualityEnhancementBackend
+import com.core.veyraview.ui.viewer.QualityEnhancementMeasurement
+import com.core.veyraview.ui.viewer.QualityEnhancementModel
+import com.core.veyraview.ui.viewer.QualityEnhancementPhoto
+import com.core.veyraview.ui.viewer.QualityEnhancementResult
+import com.core.veyraview.ui.viewer.QualityEnhancementStage
+import com.core.veyraview.ui.viewer.readQualityEnhancementModel
+import com.core.veyraview.ui.viewer.runQualityEnhancement
+import com.core.veyraview.ui.viewer.qualityEnhancementThreadCandidates
 import java.io.File
 import java.util.Locale
 import kotlin.math.abs
@@ -51,25 +51,25 @@ import org.json.JSONArray
 
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 33)
-class SmartLensThreadBenchmark {
+class QualityEnhancementThreadBenchmark {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val args get() = InstrumentationRegistry.getArguments()
     private val processors get() = Runtime.getRuntime().availableProcessors()
-    private val candidates get() = smartLensThreadCandidates.filter { it <= processors }
-    private val benchmarkBackend get() = SmartLensBackend.entries.first {
-        it.name.equals(args.getString("smartLensBackend") ?: "Cpu", ignoreCase = true)
+    private val candidates get() = qualityEnhancementThreadCandidates.filter { it <= processors }
+    private val benchmarkBackend get() = QualityEnhancementBackend.entries.first {
+        it.name.equals(args.getString("qualityEnhancementBackend") ?: "Cpu", ignoreCase = true)
     }
-    private val reuseSession get() = args.getString("smartLensWarmSession") == "true"
-    private fun modelFor(): SmartLensModel {
-        val filename = args.getString("smartLensCandidate")
-        if (filename == null) return requireNotNull(readSmartLensModel(context))
+    private val reuseSession get() = args.getString("qualityEnhancementWarmSession") == "true"
+    private fun modelFor(): QualityEnhancementModel {
+        val filename = args.getString("qualityEnhancementCandidate")
+        if (filename == null) return requireNotNull(readQualityEnhancementModel(context))
         require(filename.matches(Regex("[a-zA-Z0-9_.-]+\\.onnx")))
         val file = File(context.cacheDir, filename)
-        val sha256 = requireNotNull(args.getString("smartLensCandidateSha256"))
+        val sha256 = requireNotNull(args.getString("qualityEnhancementCandidateSha256"))
         require(sha256.matches(Regex("[a-f0-9]{64}")) && file.length() in 1..40_000_000)
-        val edge = args.getString("smartLensCandidateEdge")?.toInt() ?: 128
+        val edge = args.getString("qualityEnhancementCandidateEdge")?.toInt() ?: 128
         require(edge in listOf(64, 128, 192, 256))
-        return SmartLensModel(
+        return QualityEnhancementModel(
             edge, 16, 4, "image", "upscaled_image", OnnxJavaType.FLOAT, OnnxJavaType.FLOAT,
             file.length(), sha256, file,
         )
@@ -77,31 +77,31 @@ class SmartLensThreadBenchmark {
 
     @Before
     fun requireOptIn() {
-        assumeTrue(args.getString("smartLensBenchmark") == "true")
+        assumeTrue(args.getString("qualityEnhancementBenchmark") == "true")
         Log.i(Tag, "${Build.MODEL} Android=${Build.VERSION.RELEASE} ABI=${Build.SUPPORTED_ABIS.first()} " +
-            "ORT=${OrtEnvironment.getEnvironment().version} probe=${BuildConfig.SMART_LENS_QNN_PROBE} " +
+            "ORT=${OrtEnvironment.getEnvironment().version} probe=${BuildConfig.QUALITY_ENHANCEMENT_QNN_PROBE} " +
             "processors=$processors thermal=${thermal()}")
     }
 
     @Test
     fun compareLatency() = runBlocking {
-        val repetitions = args.getString("smartLensRepetitions")?.toInt() ?: 5
+        val repetitions = args.getString("qualityEnhancementRepetitions")?.toInt() ?: 5
         require(repetitions > 0)
-        val sampleMemory = args.getString("smartLensSampleMemory") == "true"
-        val scenarios = Scenario.entries.filter { args.getString("smartLensScenario") == null ||
-            args.getString("smartLensScenario", "").equals(it.name, ignoreCase = true) }
+        val sampleMemory = args.getString("qualityEnhancementSampleMemory") == "true"
+        val scenarios = Scenario.entries.filter { args.getString("qualityEnhancementScenario") == null ||
+            args.getString("qualityEnhancementScenario", "").equals(it.name, ignoreCase = true) }
         require(scenarios.isNotEmpty())
         run {
             val model = modelFor()
-            val requested = args.getString("smartLensThreads")?.toInt()
+            val requested = args.getString("qualityEnhancementThreads")?.toInt()
             val threadCounts = when {
                 requested != null -> listOf(requested).also { require(requested in candidates) }
                 reuseSession -> listOf(candidates.first())
                 else -> candidates
             }
             for (scenario in scenarios) {
-                val jobs = threadCounts.associateWith { mutableListOf<SmartLensMeasurement>() }
-                val coolDown = args.getString("smartLensCoolDownMs")?.toLong() ?: 0L
+                val jobs = threadCounts.associateWith { mutableListOf<QualityEnhancementMeasurement>() }
+                val coolDown = args.getString("qualityEnhancementCoolDownMs")?.toLong() ?: 0L
                 require(coolDown >= 0)
                 val input = createInput(model, scenario)
                 try {
@@ -122,7 +122,7 @@ class SmartLensThreadBenchmark {
                 }
                 for ((threads, runs) in jobs) {
                     val plan = requireNotNull(runs.first().plan)
-                    val stages = SmartLensStage.entries.joinToString { stage ->
+                    val stages = QualityEnhancementStage.entries.joinToString { stage ->
                         "${stage.name}=${stats(runs.map { it.stageNanos[stage.ordinal] })}"
                     }
                     Log.i(Tag, "Fast $scenario intra=$threads inter=1 backend=$benchmarkBackend hash=${model.sha256} " +
@@ -148,7 +148,7 @@ class SmartLensThreadBenchmark {
                     var maxError = 0f
                     var sumError = 0.0
                     var count = 0L
-                    val measurement = SmartLensMeasurement(threads, compareTensor = { index, values ->
+                    val measurement = QualityEnhancementMeasurement(threads, compareTensor = { index, values ->
                         assertTrue(values.all(Float::isFinite))
                         if (threads == 1) baseline[index] = values
                         val reference = baseline.getValue(index)
@@ -202,7 +202,7 @@ class SmartLensThreadBenchmark {
         try {
             for (threads in candidates) {
                 val started = CompletableDeferred<Unit>()
-                val measurement = SmartLensMeasurement(threads, onFirstNativeRun = { started.complete(Unit) })
+                val measurement = QualityEnhancementMeasurement(threads, onFirstNativeRun = { started.complete(Unit) })
                 var published = false
                 val task = launch {
                     execute(input, model, measurement) { published = true; false }
@@ -217,7 +217,7 @@ class SmartLensThreadBenchmark {
                 val joined = SystemClock.elapsedRealtimeNanos() - cancelled
                 assertFalse(published)
                 val returned = requireNotNull(measurement.cancellationNanos) { "Native run finished before cancellation" }
-                assertTrue(File(context.cacheDir, "smart-lens-models").listFiles().orEmpty().none { it.extension == "pending" })
+                assertTrue(File(context.cacheDir, "quality-enhancement-models").listFiles().orEmpty().none { it.extension == "pending" })
                 Log.i(Tag, "Fast intra=$threads cancel-to-native-ms=${ms(returned)} cancel-to-join-ms=${ms(joined)}")
             }
         } finally {
@@ -232,9 +232,9 @@ class SmartLensThreadBenchmark {
             val input = createInput(model, Scenario.Single)
             val baseline = mutableMapOf<Int, FloatArray>()
             try {
-                execute(input, model, SmartLensMeasurement(1, compareTensor = { index, rgb -> baseline[index] = rgb }))
+                execute(input, model, QualityEnhancementMeasurement(1, compareTensor = { index, rgb -> baseline[index] = rgb }))
                 var maxAbs = 0f
-                val measurement = SmartLensMeasurement(
+                val measurement = QualityEnhancementMeasurement(
                     1,
                     compareTensor = { index, rgb ->
                         val expected = baseline.getValue(index)
@@ -243,7 +243,7 @@ class SmartLensThreadBenchmark {
                     },
                     requestedBackend = benchmarkBackend,
                     profile = true,
-                    allowFallback = args.getString("smartLensAllowFallback") == "true",
+                    allowFallback = args.getString("qualityEnhancementAllowFallback") == "true",
                 )
                 execute(input, model, measurement)
                 val profile = requireNotNull(measurement.profilePath)
@@ -272,9 +272,9 @@ class SmartLensThreadBenchmark {
     }
 
     private suspend fun measureJob(
-        input: Input, model: SmartLensModel, threads: Int, sampleMemory: Boolean,
-    ): SmartLensMeasurement = coroutineScope {
-        val measurement = SmartLensMeasurement(threads, requestedBackend = benchmarkBackend, reuseSession = reuseSession)
+        input: Input, model: QualityEnhancementModel, threads: Int, sampleMemory: Boolean,
+    ): QualityEnhancementMeasurement = coroutineScope {
+        val measurement = QualityEnhancementMeasurement(threads, requestedBackend = benchmarkBackend, reuseSession = reuseSession)
         val before = if (sampleMemory) memory() else null
         var peak = before
         val sampler = if (before != null) launch(Dispatchers.Default) {
@@ -313,12 +313,12 @@ class SmartLensThreadBenchmark {
 
     private suspend fun execute(
         input: Input,
-        model: SmartLensModel,
-        measurement: SmartLensMeasurement,
-        publish: (SmartLensResult) -> Boolean = { false },
-    ) = runSmartLens(
+        model: QualityEnhancementModel,
+        measurement: QualityEnhancementMeasurement,
+        publish: (QualityEnhancementResult) -> Boolean = { false },
+    ) = runQualityEnhancement(
         context, model, input.display,
-        openSource = { SmartLensPhoto.open(context.contentResolver, Uri.fromFile(input.file)) },
+        openSource = { QualityEnhancementPhoto.open(context.contentResolver, Uri.fromFile(input.file)) },
         progress = {},
         measurement = measurement,
         publish = publish,
@@ -352,10 +352,10 @@ class SmartLensThreadBenchmark {
         override fun toString() = "uiCallbackIntervals=$count delayed=$delayed maxGapMs=${maxGap / 1_000_000.0}"
     }
 
-    private fun createInput(model: SmartLensModel, scenario: Scenario): Input {
+    private fun createInput(model: QualityEnhancementModel, scenario: Scenario): Input {
         val core = model.edge - 2 * model.halo
-        val sourceEdge = args.getString("smartLensSourceEdge")?.toInt()?.also { require(it in 32..1024) }
-        val displayEdge = args.getString("smartLensDisplayEdge")?.toInt()?.also { require(it in 32..2048) }
+        val sourceEdge = args.getString("qualityEnhancementSourceEdge")?.toInt()?.also { require(it in 32..1024) }
+        val displayEdge = args.getString("qualityEnhancementDisplayEdge")?.toInt()?.also { require(it in 32..2048) }
         val width = sourceEdge ?: when (scenario) {
             Scenario.Single -> core
             Scenario.Multiple -> core + 4
@@ -399,6 +399,6 @@ class SmartLensThreadBenchmark {
     private fun ms(nanos: Long) = String.format(Locale.ROOT, "%.3f", nanos / 1_000_000.0)
 
     private companion object {
-        const val Tag = "SmartLensBenchmark"
+        const val Tag = "QualityEnhancementBenchmark"
     }
 }

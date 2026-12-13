@@ -39,7 +39,7 @@ class ViewerEnhancementSettingsTest {
             File(cache, "spatial-model-121.partial.files/hdrnet.onnx"),
         )
         val kept = listOf(
-            File(files, "smart_lens/fast.onnx"),
+            File(files, "quality_enhancement/fast.onnx"),
             File(files, "photo.jpg"),
             File(cache, "spatial-model-thumbnail.partial"),
             File(cache, "thumbnail.jpg"),

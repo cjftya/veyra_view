@@ -3,26 +3,26 @@ package com.core.veyraview.ui.viewer
 import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicLong
 
-internal enum class SmartLensStage { OpenSource, ModelPreparation, SessionCreation, SessionClose, Decode, Input, Output, Composite }
+internal enum class QualityEnhancementStage { OpenSource, ModelPreparation, SessionCreation, SessionClose, Decode, Input, Output, Composite }
 
-internal class SmartLensMeasurement(
+internal class QualityEnhancementMeasurement(
     val requestedThreads: Int?,
     val onFirstNativeRun: (() -> Unit)? = null,
     val compareTensor: ((tileIndex: Int, rgb: FloatArray) -> Unit)? = null,
-    val requestedBackend: SmartLensBackend = SmartLensBackend.Cpu,
+    val requestedBackend: QualityEnhancementBackend = QualityEnhancementBackend.Cpu,
     val reuseSession: Boolean = false,
     val profile: Boolean = false,
     val allowFallback: Boolean = false,
 ) {
-    var backend = SmartLensBackend.Cpu
+    var backend = QualityEnhancementBackend.Cpu
     var availableProviders = ""
     var reusedSession = false
     var profilePath: String? = null
     var fallbackReason: String? = null
     var intraOpThreads = 0
-    var plan: SmartLensPlan? = null
+    var plan: QualityEnhancementPlan? = null
     var totalNanos = 0L
-    val stageNanos = LongArray(SmartLensStage.entries.size)
+    val stageNanos = LongArray(QualityEnhancementStage.entries.size)
     val tileRunNanos = ArrayList<Long>()
 
     private val terminateRequestedNanos = AtomicLong()
@@ -40,7 +40,7 @@ internal class SmartLensMeasurement(
     }
 }
 
-internal inline fun <T> SmartLensMeasurement?.measure(stage: SmartLensStage, block: () -> T): T {
+internal inline fun <T> QualityEnhancementMeasurement?.measure(stage: QualityEnhancementStage, block: () -> T): T {
     if (this == null) return block()
     val start = SystemClock.elapsedRealtimeNanos()
     try {

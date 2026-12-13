@@ -20,20 +20,20 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 @RequiresApi(33)
-internal interface SmartLensSource : AutoCloseable {
+internal interface QualityEnhancementSource : AutoCloseable {
     val width: Int
     val height: Int
     fun read(region: IntRect, sample: Int, canvas: Canvas, destination: RectF)
 }
 
 @RequiresApi(33)
-internal class SmartLensFrame(private val bitmap: Bitmap) : SmartLensSource {
+internal class QualityEnhancementFrame(private val bitmap: Bitmap) : QualityEnhancementSource {
     private var ownsBitmap = false
     override val width = bitmap.width
     override val height = bitmap.height
 
     override fun read(region: IntRect, sample: Int, canvas: Canvas, destination: RectF) {
-        canvas.drawBitmap(bitmap, region.androidRect(), destination, SmartLensFilter)
+        canvas.drawBitmap(bitmap, region.androidRect(), destination, QualityEnhancementFilter)
     }
 
     override fun close() {
@@ -41,33 +41,33 @@ internal class SmartLensFrame(private val bitmap: Bitmap) : SmartLensSource {
     }
 
     companion object {
-        fun owning(bitmap: Bitmap): SmartLensFrame = SmartLensFrame(bitmap).apply { ownsBitmap = true }
+        fun owning(bitmap: Bitmap): QualityEnhancementFrame = QualityEnhancementFrame(bitmap).apply { ownsBitmap = true }
     }
 }
 
 @RequiresApi(33)
-internal fun openSmartLensStill(resolver: ContentResolver, uri: Uri, mime: String?): SmartLensSource {
+internal fun openQualityEnhancementStill(resolver: ContentResolver, uri: Uri, mime: String?): QualityEnhancementSource {
     if (mime == "image/jpeg" || mime == "image/png" || mime == "image/webp") {
         try {
-            return SmartLensPhoto.open(resolver, uri)
+            return QualityEnhancementPhoto.open(resolver, uri)
         } catch (_: IOException) {
             // Some providers do not expose a seekable file descriptor.
         } catch (_: IllegalArgumentException) {
             // Fall back to the platform image decoder for this container.
         }
     }
-    return SmartLensFrame.owning(decodeSmartLensFallback(resolver, uri))
+    return QualityEnhancementFrame.owning(decodeQualityEnhancementFallback(resolver, uri))
 }
 
 @RequiresApi(33)
-internal class SmartLensPhoto private constructor(
+internal class QualityEnhancementPhoto private constructor(
     private val descriptor: ParcelFileDescriptor,
     private val decoder: BitmapRegionDecoder,
     private val rawToOriented: Matrix,
     private val orientedToRaw: Matrix,
     override val width: Int,
     override val height: Int,
-) : SmartLensSource {
+) : QualityEnhancementSource {
 
     override fun read(region: IntRect, sample: Int, canvas: Canvas, destination: RectF) {
         val raw = RectF(region.androidRect()).apply { orientedToRaw.mapRect(this) }
@@ -90,7 +90,7 @@ internal class SmartLensPhoto private constructor(
             canvas.scale(destination.width() / region.width, destination.height() / region.height)
             canvas.translate(-region.left.toFloat(), -region.top.toFloat())
             canvas.concat(rawToOriented)
-            canvas.drawBitmap(bitmap, null, RectF(bounds), SmartLensFilter)
+            canvas.drawBitmap(bitmap, null, RectF(bounds), QualityEnhancementFilter)
             canvas.restoreToCount(mark)
         } finally {
             bitmap.recycle()
@@ -106,7 +106,7 @@ internal class SmartLensPhoto private constructor(
     }
 
     companion object {
-        fun open(resolver: ContentResolver, uri: Uri): SmartLensPhoto {
+        fun open(resolver: ContentResolver, uri: Uri): QualityEnhancementPhoto {
             val exif = (resolver.openInputStream(uri) ?: throw IOException("Cannot read image metadata"))
                 .use(::ExifInterface)
             val descriptor = resolver.openFileDescriptor(uri, "r") ?: throw IOException("Cannot open photo")
@@ -123,7 +123,7 @@ internal class SmartLensPhoto private constructor(
                 transform.postTranslate(-oriented.left, -oriented.top)
                 val inverse = Matrix()
                 check(transform.invert(inverse))
-                return SmartLensPhoto(descriptor, photo, transform, inverse, oriented.width().toInt(), oriented.height().toInt())
+                return QualityEnhancementPhoto(descriptor, photo, transform, inverse, oriented.width().toInt(), oriented.height().toInt())
             } catch (failure: Throwable) {
                 decoder?.recycle()
                 descriptor.close()
@@ -133,6 +133,6 @@ internal class SmartLensPhoto private constructor(
     }
 }
 
-internal val SmartLensFilter = Paint(Paint.FILTER_BITMAP_FLAG)
+internal val QualityEnhancementFilter = Paint(Paint.FILTER_BITMAP_FLAG)
 
 internal fun IntRect.androidRect() = Rect(left, top, right, bottom)

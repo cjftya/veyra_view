@@ -39,13 +39,13 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 internal class NoiseReductionControl {
-    private val generations = SmartLensGeneration()
+    private val generations = QualityEnhancementGeneration()
     val generation get() = generations.current
     var requested by mutableStateOf(false)
         private set
-    var status by mutableStateOf<SmartLensStatus>(SmartLensStatus.Idle)
+    var status by mutableStateOf<QualityEnhancementStatus>(QualityEnhancementStatus.Idle)
         private set
-    var result by mutableStateOf<SmartLensResult?>(null)
+    var result by mutableStateOf<QualityEnhancementResult?>(null)
         private set
 
     fun start() {
@@ -53,33 +53,33 @@ internal class NoiseReductionControl {
         generations.advance()
         result = null
         requested = true
-        status = SmartLensStatus.Preparing
+        status = QualityEnhancementStatus.Preparing
     }
 
-    fun cancel() = invalidate(SmartLensStatus.Cancelled)
+    fun cancel() = invalidate(QualityEnhancementStatus.Cancelled)
 
     fun reset() = invalidate()
 
-    fun invalidate(reason: SmartLensStatus = SmartLensStatus.Idle) {
+    fun invalidate(reason: QualityEnhancementStatus = QualityEnhancementStatus.Idle) {
         generations.advance()
         requested = false
         result = null
         status = reason
     }
 
-    fun update(expected: Long, state: SmartLensStatus) {
+    fun update(expected: Long, state: QualityEnhancementStatus) {
         if (requested && generations.accepts(expected)) status = state
     }
 
-    fun fail(expected: Long, reason: SmartLensStatus) {
+    fun fail(expected: Long, reason: QualityEnhancementStatus) {
         if (requested && generations.accepts(expected)) invalidate(reason)
     }
 
-    fun publish(expected: Long, value: SmartLensResult): Boolean {
+    fun publish(expected: Long, value: QualityEnhancementResult): Boolean {
         if (!requested || !generations.accepts(expected)) return false
         result = value
         requested = false
-        status = SmartLensStatus.Completed
+        status = QualityEnhancementStatus.Completed
         return true
     }
 }
@@ -91,7 +91,7 @@ private data class NoiseVideoFrame(val timestamp: Long, val seekGeneration: Long
 @RequiresApi(33)
 private fun ViewerVideoState.noiseFrame(): NoiseVideoFrame? {
     val player = player ?: return null
-    if (!stableSmartLensVideo(!scrubbing, ready, rendered, playing || player.playWhenReady, sdr == true) ||
+    if (!stableQualityEnhancementVideo(!scrubbing, ready, rendered, playing || player.playWhenReady, sdr == true) ||
         failed || finished || player.playbackState != Player.STATE_READY
     ) return null
     val timestamp = texture?.takeIf { it.isAvailable }?.surfaceTexture?.timestamp?.takeIf { it != 0L } ?: return null
@@ -145,14 +145,14 @@ internal fun rememberNoiseReduction(
 ): NoiseReductionUi {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalView.current.findViewTreeLifecycleOwner()?.lifecycle
-    var model by remember(context) { mutableStateOf<SmartLensModel?>(null) }
+    var model by remember(context) { mutableStateOf<QualityEnhancementModel?>(null) }
     var foreground by remember(lifecycle) {
         mutableStateOf(lifecycle == null || lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
     val paused = video != null && !video.playing && !video.scrubbing && video.ready && video.rendered && !video.failed
     val frameGeneration = video?.analysisPosition?.generation
     var stableFrame by remember(video, foreground, frameGeneration, paused) { mutableStateOf<NoiseVideoFrame?>(null) }
-    LaunchedEffect(context) { model = withContext(Dispatchers.IO) { readSmartLensModel(context) } }
+    LaunchedEffect(context) { model = withContext(Dispatchers.IO) { readQualityEnhancementModel(context) } }
     LaunchedEffect(video, foreground, frameGeneration, paused, video?.texture, video?.sdr) {
         if (video == null || !foreground || !paused || video.sdr != true) return@LaunchedEffect
         var previous: NoiseVideoFrame? = null
@@ -182,12 +182,12 @@ internal fun rememberNoiseReduction(
             if (event == Lifecycle.Event.ON_PAUSE) {
                 currentControl.invalidate()
                 foreground = false
-                requestSmartLensInferenceRelease()
+                requestQualityEnhancementInferenceRelease()
             }
         }
         fun constrained() {
-            currentControl.invalidate(SmartLensStatus.Constrained)
-            requestSmartLensInferenceRelease()
+            currentControl.invalidate(QualityEnhancementStatus.Constrained)
+            requestQualityEnhancementInferenceRelease()
         }
         val memory = object : ComponentCallbacks2 {
             @Suppress("DEPRECATION")
@@ -200,7 +200,7 @@ internal fun rememberNoiseReduction(
         val power = context.getSystemService(PowerManager::class.java)
         val thermal = PowerManager.OnThermalStatusChangedListener { status ->
             if (status >= PowerManager.THERMAL_STATUS_SEVERE) constrained()
-            else if (status > PowerManager.THERMAL_STATUS_LIGHT) requestSmartLensInferenceRelease()
+            else if (status > PowerManager.THERMAL_STATUS_LIGHT) requestQualityEnhancementInferenceRelease()
         }
         power?.addThermalStatusListener(context.mainExecutor, thermal)
         lifecycle?.addObserver(observer)
@@ -209,7 +209,7 @@ internal fun rememberNoiseReduction(
             power?.removeThermalStatusListener(thermal)
             lifecycle?.removeObserver(observer)
             context.unregisterComponentCallbacks(memory)
-            requestSmartLensInferenceRelease()
+            requestQualityEnhancementInferenceRelease()
         }
     }
     val request = control.generation.takeIf { control.requested && unavailable == null }
@@ -219,20 +219,20 @@ internal fun rememberNoiseReduction(
         val work = currentCoroutineContext()[Job]
         var snapshot: Bitmap? = null
         try {
-            withContext(Dispatchers.IO) { checkSmartLensResources(context) }
+            withContext(Dispatchers.IO) { checkQualityEnhancementResources(context) }
             if (video != null) {
                 snapshot = frame?.let { video.captureNoiseFrame(it, fit) }
                 checkNotNull(snapshot)
-                video.smartLensWork = work
+                video.qualityEnhancementWork = work
             } else if (animation != null) {
                 snapshot = captureNoiseAnimation(animation)
             }
             val captured = snapshot
-            runSmartLens(
+            runQualityEnhancement(
                 context, currentModel, fit,
                 openSource = {
-                    if (captured != null) SmartLensFrame(captured)
-                    else openSmartLensStill(context.contentResolver, item.cover.uri, item.mimeType)
+                    if (captured != null) QualityEnhancementFrame(captured)
+                    else openQualityEnhancementStill(context.contentResolver, item.cover.uri, item.mimeType)
                 },
                 progress = { progress ->
                     withContext(Dispatchers.Main.immediate) {
@@ -251,26 +251,26 @@ internal fun rememberNoiseReduction(
                 },
             )
         } catch (cancelled: CancellationException) {
-            control.fail(request, SmartLensStatus.Cancelled)
+            control.fail(request, QualityEnhancementStatus.Cancelled)
             throw cancelled
-        } catch (_: SmartLensResourcesUnavailable) {
-            control.fail(request, SmartLensStatus.Constrained)
+        } catch (_: QualityEnhancementResourcesUnavailable) {
+            control.fail(request, QualityEnhancementStatus.Constrained)
         } catch (error: Exception) {
             viewerEnhancementFailure(error)
-            control.fail(request, SmartLensStatus.Failed)
+            control.fail(request, QualityEnhancementStatus.Failed)
         } catch (error: OutOfMemoryError) {
             viewerEnhancementFailure(error)
-            control.fail(request, SmartLensStatus.Constrained)
+            control.fail(request, QualityEnhancementStatus.Constrained)
         } finally {
             snapshot?.recycle()
-            if (video != null && video.smartLensWork === work) video.smartLensWork = null
+            if (video != null && video.qualityEnhancementWork === work) video.qualityEnhancementWork = null
         }
     }
     return NoiseReductionUi(control, unavailable)
 }
 
-internal fun SmartLensStatus.isWorking() = this == SmartLensStatus.Preparing || this == SmartLensStatus.Loading ||
-    this is SmartLensStatus.Running || this == SmartLensStatus.Compositing
+internal fun QualityEnhancementStatus.isWorking() = this == QualityEnhancementStatus.Preparing || this == QualityEnhancementStatus.Loading ||
+    this is QualityEnhancementStatus.Running || this == QualityEnhancementStatus.Compositing
 
 @RequiresApi(33)
 internal class NoiseReductionRenderer(bitmap: Bitmap) {

@@ -1,4 +1,4 @@
-"""Export a Smart Lens diagnostic model from the official Real-ESRGAN General x4v3 checkpoints."""
+"""Export a Quality Enhancement diagnostic model from the official Real-ESRGAN General x4v3 checkpoints."""
 
 import argparse
 import hashlib

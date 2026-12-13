@@ -32,77 +32,77 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-internal sealed interface SmartLensStatus {
-    data object Idle : SmartLensStatus
-    data object Preparing : SmartLensStatus
-    data object Loading : SmartLensStatus
-    data class Running(val done: Int, val total: Int) : SmartLensStatus
-    data object Compositing : SmartLensStatus
-    data object Completed : SmartLensStatus
-    data object Cancelled : SmartLensStatus
-    data object Failed : SmartLensStatus
-    data object Constrained : SmartLensStatus
+internal sealed interface QualityEnhancementStatus {
+    data object Idle : QualityEnhancementStatus
+    data object Preparing : QualityEnhancementStatus
+    data object Loading : QualityEnhancementStatus
+    data class Running(val done: Int, val total: Int) : QualityEnhancementStatus
+    data object Compositing : QualityEnhancementStatus
+    data object Completed : QualityEnhancementStatus
+    data object Cancelled : QualityEnhancementStatus
+    data object Failed : QualityEnhancementStatus
+    data object Constrained : QualityEnhancementStatus
 }
 
-internal data class SmartLensResult(val bitmap: Bitmap)
-internal class SmartLensResourcesUnavailable : Exception()
+internal data class QualityEnhancementResult(val bitmap: Bitmap)
+internal class QualityEnhancementResourcesUnavailable : Exception()
 
-private val smartLensDispatcher = Dispatchers.IO.limitedParallelism(1)
+private val qualityEnhancementDispatcher = Dispatchers.IO.limitedParallelism(1)
 
 @RequiresApi(33)
-internal suspend fun runSmartLens(
+internal suspend fun runQualityEnhancement(
     context: Context,
-    model: SmartLensModel,
+    model: QualityEnhancementModel,
     display: Size,
-    openSource: () -> SmartLensSource,
-    progress: suspend (SmartLensStatus) -> Unit,
-    measurement: SmartLensMeasurement? = null,
+    openSource: () -> QualityEnhancementSource,
+    progress: suspend (QualityEnhancementStatus) -> Unit,
+    measurement: QualityEnhancementMeasurement? = null,
     preferAccelerator: Boolean = false,
-    publish: (SmartLensResult) -> Boolean,
-) = withContext(smartLensDispatcher) {
+    publish: (QualityEnhancementResult) -> Boolean,
+) = withContext(qualityEnhancementDispatcher) {
     val timing = if (BuildConfig.DEBUG) measurement else null
     val started = timing?.let { SystemClock.elapsedRealtimeNanos() }
     try {
         viewerInferenceLock.withLock {
             val coroutine = currentCoroutineContext()
             val resources = try {
-                checkSmartLensResources(context)
-            } catch (error: SmartLensResourcesUnavailable) {
-                releaseSmartLensInference()
+                checkQualityEnhancementResources(context)
+            } catch (error: QualityEnhancementResourcesUnavailable) {
+                releaseQualityEnhancementInference()
                 throw error
             }
-            val threads = selectSmartLensIntraOpThreads(
+            val threads = selectQualityEnhancementIntraOpThreads(
                 Runtime.getRuntime().availableProcessors(), resources, timing?.requestedThreads,
-            ) ?: throw SmartLensResourcesUnavailable()
+            ) ?: throw QualityEnhancementResourcesUnavailable()
             timing?.intraOpThreads = threads
             releaseAdaptiveLutSession()
-            progress(SmartLensStatus.Preparing)
-            timing.measure(SmartLensStage.OpenSource, openSource).use { source ->
-                val plan = smartLensPlan(source.width, source.height, display, model.edge, model.halo, model.scale)
+            progress(QualityEnhancementStatus.Preparing)
+            timing.measure(QualityEnhancementStage.OpenSource, openSource).use { source ->
+                val plan = qualityEnhancementPlan(source.width, source.height, display, model.edge, model.halo, model.scale)
                 timing?.plan = plan
-                progress(SmartLensStatus.Loading)
+                progress(QualityEnhancementStatus.Loading)
                 val output = Bitmap.createBitmap(plan.output.width.toInt(), plan.output.height.toInt(), Bitmap.Config.ARGB_8888)
                 var published = false
                 try {
-                    withSmartLensInference(context, model, threads, timing, preferAccelerator) { environment, session ->
+                    withQualityEnhancementInference(context, model, threads, timing, preferAccelerator) { environment, session ->
                         output.eraseColor(Color.TRANSPARENT)
-                        withSmartLensRunOptions(timing) { options ->
+                        withQualityEnhancementRunOptions(timing) { options ->
                             val canvas = Canvas(output)
-                            SmartLensTiles(source, model, plan, environment, session, timing).use { painter ->
-                                progress(SmartLensStatus.Running(0, plan.tiles.size))
+                            QualityEnhancementTiles(source, model, plan, environment, session, timing).use { painter ->
+                                progress(QualityEnhancementStatus.Running(0, plan.tiles.size))
                                 plan.tiles.forEachIndexed { index, tile ->
                                     coroutine.ensureActive()
-                                    checkSmartLensResources(context)
+                                    checkQualityEnhancementResources(context)
                                     painter.draw(tile, canvas, options, index)
-                                    progress(SmartLensStatus.Running(index + 1, plan.tiles.size))
+                                    progress(QualityEnhancementStatus.Running(index + 1, plan.tiles.size))
                                 }
                             }
                         }
                     }
-                    progress(SmartLensStatus.Compositing)
+                    progress(QualityEnhancementStatus.Compositing)
                     coroutine.ensureActive()
                     withContext(Dispatchers.Main.immediate) {
-                        published = publish(SmartLensResult(output))
+                        published = publish(QualityEnhancementResult(output))
                     }
                 } finally {
                     if (!published) output.recycle()
@@ -115,19 +115,19 @@ internal suspend fun runSmartLens(
 }
 
 @RequiresApi(33)
-internal fun checkSmartLensResources(context: Context): SmartLensResources =
-    smartLensResources(context).also { if (!it.allowsInference) throw SmartLensResourcesUnavailable() }
+internal fun checkQualityEnhancementResources(context: Context): QualityEnhancementResources =
+    qualityEnhancementResources(context).also { if (!it.allowsInference) throw QualityEnhancementResourcesUnavailable() }
 
 @RequiresApi(33)
-internal fun smartLensResources(context: Context): SmartLensResources {
+internal fun qualityEnhancementResources(context: Context): QualityEnhancementResources {
     val activity = context.getSystemService(ActivityManager::class.java)
     val memory = ActivityManager.MemoryInfo().also(activity::getMemoryInfo)
     val thermal = context.getSystemService(PowerManager::class.java).currentThermalStatus
-    return SmartLensResources(activity.isLowRamDevice, memory.lowMemory, memory.availMem, memory.threshold, thermal)
+    return QualityEnhancementResources(activity.isLowRamDevice, memory.lowMemory, memory.availMem, memory.threshold, thermal)
 }
 
-private suspend fun withSmartLensRunOptions(
-    timing: SmartLensMeasurement?,
+private suspend fun withQualityEnhancementRunOptions(
+    timing: QualityEnhancementMeasurement?,
     run: suspend (OrtSession.RunOptions) -> Unit,
 ) = OrtSession.RunOptions().use { options ->
     coroutineScope {
@@ -153,13 +153,13 @@ private suspend fun withSmartLensRunOptions(
 }
 
 @RequiresApi(33)
-private class SmartLensTiles(
-    private val source: SmartLensSource,
-    private val model: SmartLensModel,
-    private val plan: SmartLensPlan,
+private class QualityEnhancementTiles(
+    private val source: QualityEnhancementSource,
+    private val model: QualityEnhancementModel,
+    private val plan: QualityEnhancementPlan,
     private val environment: OrtEnvironment,
     private val session: OrtSession,
-    private val timing: SmartLensMeasurement?,
+    private val timing: QualityEnhancementMeasurement?,
 ) : AutoCloseable {
     private val sample = plan.sample
     private val edge = model.edge
@@ -179,7 +179,7 @@ private class SmartLensTiles(
     }
     private val inputCanvas = Canvas(inputBitmap)
 
-    fun draw(tile: SmartLensTile, canvas: Canvas, options: OrtSession.RunOptions, index: Int) {
+    fun draw(tile: QualityEnhancementTile, canvas: Canvas, options: OrtSession.RunOptions, index: Int) {
         val valid = IntRect(
             maxOf(tile.inputLeft, 0), maxOf(tile.inputTop, 0),
             minOf(tile.inputLeft + edge * sample, source.width),
@@ -189,7 +189,7 @@ private class SmartLensTiles(
         val top = ((valid.top - tile.inputTop) / sample).coerceIn(0, edge - 1)
         val right = (left + ceil(valid.width.toDouble() / sample).toInt()).coerceIn(left + 1, edge)
         val bottom = (top + ceil(valid.height.toDouble() / sample).toInt()).coerceIn(top + 1, edge)
-        timing.measure(SmartLensStage.Decode) {
+        timing.measure(QualityEnhancementStage.Decode) {
             inputBitmap.eraseColor(Color.TRANSPARENT)
             source.read(valid, sample, inputCanvas, RectF(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat()))
         }
@@ -198,7 +198,7 @@ private class SmartLensTiles(
             val reflected = Math.floorMod(value - start, 2 * width)
             return start + minOf(reflected, 2 * width - 1 - reflected)
         }
-        val tensor = timing.measure(SmartLensStage.Input) {
+        val tensor = timing.measure(QualityEnhancementStage.Input) {
             inputBitmap.getPixels(inputPixels, 0, edge, 0, 0, edge, edge)
             input.clear()
             for (shift in 16 downTo 0 step 8) {
@@ -228,20 +228,20 @@ private class SmartLensTiles(
                 convertOutput(result[0] as OnnxTensor, index)
             }
         }
-        timing.measure(SmartLensStage.Composite) {
+        timing.measure(QualityEnhancementStage.Composite) {
             drawOutput(tile, canvas)
         }
     }
 
     private fun convertOutput(prediction: OnnxTensor, index: Int) {
-        val rgb = timing.measure(SmartLensStage.Output) {
+        val rgb = timing.measure(QualityEnhancementStage.Output) {
             require(prediction.info.shape.contentEquals(longArrayOf(1, 3, scaled.toLong(), scaled.toLong())))
             requireNotNull(prediction.floatBuffer).also { require(it.remaining() == 3 * outputCount) }
         }
         timing?.compareTensor?.let { compare ->
             compare(index, FloatArray(rgb.remaining()).also { rgb.duplicate().get(it) })
         }
-        timing.measure(SmartLensStage.Output) {
+        timing.measure(QualityEnhancementStage.Output) {
             fun channel(value: Float): Int {
                 require(value.isFinite())
                 return (value.coerceIn(0f, 1f) * 255).roundToInt()
@@ -255,7 +255,7 @@ private class SmartLensTiles(
         }
     }
 
-    private fun drawOutput(tile: SmartLensTile, canvas: Canvas) {
+    private fun drawOutput(tile: QualityEnhancementTile, canvas: Canvas) {
         val core = tile.content
         val overlap = plan.overlap * sample
         val right = minOf(core.right + overlap, source.width)
@@ -281,7 +281,7 @@ private class SmartLensTiles(
         val sy = canvas.height.toFloat() / source.height
         canvas.drawBitmap(
             outputBitmap, Rect(start, start, start + width, start + height),
-            RectF(core.left * sx, core.top * sy, right * sx, bottom * sy), SmartLensFilter,
+            RectF(core.left * sx, core.top * sy, right * sx, bottom * sy), QualityEnhancementFilter,
         )
     }
 
