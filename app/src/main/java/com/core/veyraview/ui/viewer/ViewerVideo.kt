@@ -79,11 +79,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-internal data class VideoAnalysisPosition(
-    val positionMs: Long = 0,
-    val generation: Long = 0,
-    val timestampBeforeSeek: Long? = null,
-)
+internal data class VideoAnalysisPosition(val positionMs: Long = 0, val generation: Long = 0)
 
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class ViewerVideoState(
@@ -97,7 +93,6 @@ internal class ViewerVideoState(
     var playing by mutableStateOf(false)
     var failed by mutableStateOf(false)
     var finished by mutableStateOf(false)
-    var sourceFrameRate = 0f
     var hdr by mutableStateOf(false)
     var sdr by mutableStateOf<Boolean?>(null)
     var ready by mutableStateOf(false)
@@ -156,17 +151,6 @@ internal class ViewerVideoState(
         }
     }
 
-    fun copySample(destination: Bitmap): Boolean {
-        val view = texture?.takeIf { it.isAvailable } ?: return false
-        return try {
-            measureEnhancement("spatial_readback_${destination.width}") { view.getBitmap(destination) }
-            true
-        } catch (error: IllegalStateException) {
-            viewerEnhancementFailure(error)
-            false
-        }
-    }
-
     fun frameCounts(): Pair<Int, Int>? {
         val counters = player?.videoDecoderCounters ?: return null
         counters.ensureUpdated()
@@ -212,7 +196,6 @@ internal fun rememberViewerVideo(uri: Uri, muted: Boolean, motion: MotionPhotoVi
                 if (group != null) {
                     val index = (0 until group.length).first(group::isTrackSelected)
                     val format = group.getTrackFormat(index)
-                    state.sourceFrameRate = format.frameRate
                     val color = format.colorInfo
                     val transfer = color?.colorTransfer
                     val wide = color?.colorSpace == C.COLOR_SPACE_BT2020
@@ -231,7 +214,6 @@ internal fun rememberViewerVideo(uri: Uri, muted: Boolean, motion: MotionPhotoVi
                     state.analysisPosition = VideoAnalysisPosition(
                         newPosition.positionMs,
                         state.analysisPosition.generation + 1,
-                        state.texture?.surfaceTexture?.timestamp,
                     )
                 }
             }

@@ -27,17 +27,15 @@ internal fun DirectViewerBitmap(
     bitmap: Bitmap,
     name: String,
     adjustment: ViewerAdjustment,
-    onSpatialFailure: (Throwable) -> Unit = {},
+    onHdrRenderFailure: (Throwable) -> Unit = {},
     hdrPhoto: HdrPhotoSource? = null,
 ) {
     val renderer = remember(bitmap, hdrPhoto) { ViewerBitmapRenderer(bitmap, hdrPhoto) }
     val attempt = remember(renderer, adjustment) {
-        adjustmentRenderAttempt(adjustment.auto?.spatial != null || hdrPhoto != null) { renderer.paint(adjustment) }
+        hdrBitmapRenderAttempt(hdrPhoto) { renderer.paint(adjustment) }
     }
-    attempt.exceptionOrNull()?.let { error -> SideEffect { onSpatialFailure(error) } }
-    val paint = attempt.getOrElse {
-        if (hdrPhoto != null) renderer.original else renderer.paint(adjustment.copy(auto = null))
-    }
+    attempt.exceptionOrNull()?.let { error -> SideEffect { onHdrRenderFailure(error) } }
+    val paint = attempt.getOrElse { renderer.original }
     Canvas(Modifier.fillMaxSize().semantics {
         contentDescription = name
         role = Role.Image

@@ -6,24 +6,9 @@
 
 폴더별로 사진과 영상을 탐색하고, 원본 파일을 그대로 둔 채 화면에서 색감과 선명도를 조절하는 Android 갤러리예요.
 
-## APK 다운로드
+## APK 설치
 
-[**최신 v1.0.5 모델 다운로드 테스트 APK 바로 받기**](https://github.com/cjftya/veyra_view/releases/download/v1.0.5-model-download-test/Veyra_View_Model_Download_Test.apk)
-
-- **HDRNet·SVDLUT** — 뷰어에서 **자동 보정**을 켜고 HDRNet 또는 SVDLUT를 선택한 뒤 **모델 다운로드**를 눌러요. 앱이 주소 입력 없이 약 53MB를 한 번 내려받아 두 모델을 설치해요. 설치 후에는 오프라인에서도 쓸 수 있어요.
-- **화질 보정** — QuickSRNet Fast가 포함돼요. **시작**을 누르면 실행하고, **다시 시작**을 누르면 원본에서 다시 처리해요.
-- **설치** — v1.0.4·v1.0.3 테스트 APK와 서명이 달라 덮어 설치할 수 없어요.
-
-<details>
-<summary>이전 테스트 APK</summary>
-
-- [v1.0.4 화질 보정 테스트 APK](https://github.com/cjftya/veyra_view/releases/download/v1.0.4-quality-test/Veyra_View_Quality_Enhancement_Test.apk)
-- [v1.0.3 HDR 테스트 APK](https://github.com/cjftya/veyra_view/releases/download/v1.0.3-hdr-photo-test/Veyra_View_HDR_Photo_Debug.apk) — HDRNet·SVDLUT 모델이 내장된 버전이에요.
-- [v1.0.2 테스트 APK](https://github.com/cjftya/veyra_view/releases/download/v1.0.2-media-info-test/Veyra_View_Media_Info_Debug.apk)
-
-</details>
-
-소스에서 빌드하려면 [빌드 및 실행](#빌드-및-실행)을 참고하세요.
+현재 구성의 테스트 APK는 [소스에서 빌드](#빌드-및-실행)할 수 있어요.
 
 ## 주요 기능
 
@@ -42,9 +27,13 @@
 
 ## 뷰어 보정
 
-Android 13 이상에서 하드웨어 가속이 켜진 상태로 보정을 사용할 수 있어요. 뷰어 하단의 **보정** 버튼을 열고, 항목을 고른 뒤 다이얼을 좌우로 움직여 강도를 조절해요. **자동 보정**을 길게 누르면 알고리즘을 선택할 수 있어요. **원본**을 누르는 동안 원본을 표시하고, **초기화**를 누르면 모든 보정이 기본값으로 돌아가요.
+Android 13 이상에서 하드웨어 가속이 켜진 상태로 보정을 사용할 수 있어요. 뷰어 하단의 **보정** 버튼을 열고, 항목을 고른 뒤 다이얼을 좌우로 움직여 강도를 조절해요. **자동 보정** 옆 화살표를 누르거나 **자동 보정**을 길게 누르면 알고리즘을 선택할 수 있어요. **원본**을 누르는 동안 원본을 표시하고, **초기화**를 누르면 수동 보정값과 적용 강도가 기본값으로 돌아가고 자동 보정이 꺼져요. 선택한 자동 보정 알고리즘은 유지돼요.
 
-**노이즈 개선**은 첫 선택 시 100%로 시작해요. 강도를 0~100% 사이에서 바꿀 때 같은 미디어의 추론 결과를 재사용해요. SDR sRGB 사진, 일시정지한 SDR 동영상·모션포토, 정지된 애니메이션 이미지에 적용할 수 있어요. 추론 결과는 원본 파일에 저장되지 않아요.
+자동 보정은 Legacy, Adaptive Gamma, Shadow Enhancement, Local Contrast, AI Adaptive 3D LUT를 제공해요. 기본 알고리즘은 AI Adaptive 3D LUT이며, 마지막으로 선택한 알고리즘을 저장해요. Local Contrast는 사진 전용이에요.
+
+AI Adaptive 3D LUT와 QuickSRNet Fast는 앱에 포함되어 처음 실행할 때부터 오프라인으로 사용할 수 있어요.
+
+**노이즈 개선**은 첫 선택 시 100%로 시작해요. 강도를 0~100% 사이에서 바꿀 때 같은 미디어의 추론 결과를 재사용해요. SDR sRGB 사진, 일시정지한 SDR 동영상·모션포토, 정지된 애니메이션 이미지에 적용할 수 있어요. 추론 결과는 원본 파일에 저장되지 않아요. 일반 빌드에서는 CPU를 사용해요. Qualcomm QNN 하드웨어 검증이 필요한 개발자는 `-PsmartLensQnnProbe=true`로 별도 디버그 빌드를 만들 수 있어요.
 
 ## 개발 환경
 

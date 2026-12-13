@@ -13,12 +13,7 @@ internal enum class EnhancementAlgorithm(val label: Int) {
     AdaptiveGamma(R.string.viewer_adjust_adaptive_gamma),
     ShadowEnhancement(R.string.viewer_adjust_shadow_enhancement),
     LocalContrast(R.string.viewer_adjust_local_contrast),
-    AdaptiveLut(R.string.viewer_adjust_adaptive_lut),
-    HdrNet(R.string.viewer_adjust_hdrnet),
-    SvdLut(R.string.viewer_adjust_svdlut),
-    ;
-
-    val spatial get() = this == HdrNet || this == SvdLut
+    AdaptiveLut(R.string.viewer_adjust_adaptive_lut);
 
     fun unavailable(video: Boolean, compatibleColor: Boolean): Int? = when {
         this != Legacy && !compatibleColor -> R.string.viewer_adjust_sdr_only
@@ -31,7 +26,6 @@ internal data class EnhancementResult(
     val tone: ViewerAdjustments = ViewerAdjustments.Original,
     val localContrast: Bitmap? = null,
     val lut: Bitmap? = null,
-    val spatial: SpatialEnhancement? = null,
 )
 
 internal fun adaptiveGamma(histogram: IntArray): Float {

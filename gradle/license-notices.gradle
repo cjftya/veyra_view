@@ -242,6 +242,24 @@ abstract class VerifyPackagedNotices extends DefaultTask {
         archives.each { archive ->
             def prefix = archive.name.endsWith('.aab') ? 'base/' : ''
             new ZipFile(archive).withCloseable { zip ->
+                def assetPrefix = "${prefix}assets/"
+                def retiredEntries = zip.entries().findAll {
+                    def path = it.name.toLowerCase(Locale.ROOT)
+                    path =~ /(^|\/)(spatial_enhancement|private_test_models)(\/|$)/ ||
+                        path =~ /(^|\/)(hdrnet|svdlut)[^\/]*$/
+                }
+                if (retiredEntries) {
+                    throw new GradleException("${archive.name}: retired model entries: ${retiredEntries*.name}.")
+                }
+                def modelBinary = ~/.*\.(onnx|pth|pt|tflite|ckpt|safetensors|f16|f32|fp16|fp32|rgbf32|bin)/
+                def modelAssets = zip.entries().findAll {
+                    !it.directory && it.name.startsWith(assetPrefix) &&
+                        it.name.toLowerCase(Locale.ROOT) ==~ modelBinary
+                }.collect { it.name.substring(assetPrefix.length()) } as Set
+                def expectedModels = manifest.assetHashes.keySet().findAll { it ==~ modelBinary } as Set
+                if (modelAssets != expectedModels) {
+                    throw new GradleException("${archive.name}: unexpected model assets. Added: ${modelAssets - expectedModels}; missing: ${expectedModels - modelAssets}.")
+                }
                 [sourceAssets, generatedAssets].each { property ->
                     def root = property.get().asFile
                     root.eachFileRecurse(groovy.io.FileType.FILES) { file ->

@@ -17,6 +17,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.lifecycleScope
 import com.core.veyraview.data.MediaAccess
 import com.core.veyraview.data.canReadPhotoLocation
 import com.core.veyraview.data.mediaAccess
@@ -24,6 +25,9 @@ import com.core.veyraview.data.mediaPermissions
 import com.core.veyraview.ui.gallery.GalleryScreen
 import com.core.veyraview.ui.settings.AppSettingsActivity
 import com.core.veyraview.ui.theme.VeyraViewTheme
+import com.core.veyraview.ui.viewer.deleteRetiredEnhancementFiles
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 private const val PhotoLocationRequested = "photo_location_requested"
 
@@ -63,6 +67,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lifecycleScope.launch(Dispatchers.IO) {
+            deleteRetiredEnhancementFiles(filesDir, cacheDir)
+        }
         access.value = mediaAccess(this)
         photoLocationAllowed.value = canReadPhotoLocation(this)
         enableEdgeToEdge(
