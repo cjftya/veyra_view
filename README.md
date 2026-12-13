@@ -8,9 +8,9 @@
 
 ## APK 설치
 
-[**v1.0.6 모델 정리 테스트 APK 바로 받기**](https://github.com/cjftya/veyra_view/releases/download/v1.0.6-model-cleanup-test/Veyra_View_Model_Cleanup_Test.apk)
+[**v1.0.7 화질 보정 테스트 APK 바로 받기**](https://github.com/cjftya/veyra_view/releases/download/v1.0.7-manual-enhancement-test/Veyra_View_Manual_Enhancement_Test.apk)
 
-Adaptive 3D LUT와 QuickSRNet Fast가 내장된 디버그 서명 빌드예요. 이전 공개 모델 다운로드 테스트 APK와는 서명이 달라 덮어 설치할 수 없어요.
+Adaptive 3D LUT와 QuickSRNet Fast가 내장된 디버그 서명 빌드예요. v1.0.6 테스트 APK와 서명이 달라 덮어 설치할 수 없어요.
 
 APK를 직접 만들려면 [빌드 및 실행](#빌드-및-실행)을 참고하세요.
 
