@@ -41,27 +41,26 @@ class SmartLensPipelineTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
-    fun strengthUsesCurrentRequestAndRetainsResultAtZero() {
+    fun startCreatesFreshRequestAndDiscardsPreviousResult() {
         val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         try {
             val control = NoiseReductionControl()
             val result = SmartLensResult(bitmap)
-            assertEquals(0f, control.strength)
-            control.select()
+            assertFalse(control.requested)
+            assertNull(control.result)
+            control.start()
             val first = control.generation
-            assertEquals(1f, control.strength)
-            control.changeStrength(0.25f)
+            control.start()
             assertEquals(first, control.generation)
             assertTrue(control.publish(first, result))
-            assertEquals(0.25f, control.strength)
-            control.changeStrength(0f)
             assertEquals(result, control.result)
-            control.changeStrength(1f)
             assertFalse(control.requested)
 
-            control.invalidate()
-            control.select()
+            control.start()
             val second = control.generation
+            assertTrue(second > first)
+            assertNull(control.result)
+            assertFalse(control.publish(first, result))
             control.cancel()
             assertFalse(control.publish(second, result))
             assertNull(control.result)

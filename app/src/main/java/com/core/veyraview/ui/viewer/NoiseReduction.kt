@@ -15,7 +15,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -29,7 +28,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
-import com.core.veyraview.BuildConfig
 import com.core.veyraview.R
 import com.core.veyraview.data.AlbumMedia
 import kotlinx.coroutines.CancellationException
@@ -40,9 +38,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-// Amplification is reserved for quality comparisons until it has been validated on real media.
-internal const val NoiseReductionMaxStrength = 1f
-
 internal class NoiseReductionControl {
     private val generations = SmartLensGeneration()
     val generation get() = generations.current
@@ -50,70 +45,41 @@ internal class NoiseReductionControl {
         private set
     var status by mutableStateOf<SmartLensStatus>(SmartLensStatus.Idle)
         private set
-    var strength by mutableFloatStateOf(0f)
-        private set
     var result by mutableStateOf<SmartLensResult?>(null)
         private set
-    private var activated = false
 
-    fun select() {
-        if (activated) return
-        activated = true
-        changeStrength(1f)
+    fun start() {
+        if (requested) return
+        generations.advance()
+        result = null
+        requested = true
+        status = SmartLensStatus.Preparing
     }
 
-    fun changeStrength(value: Float) {
-        strength = value.coerceIn(0f, NoiseReductionMaxStrength)
-        if (strength > 0f) activated = true
-        if (strength > 0f && result == null && !requested) {
-            generations.advance()
-            requested = true
-            status = SmartLensStatus.Preparing
-        } else if (result != null) {
-            status = if (strength > 0f) SmartLensStatus.Completed else SmartLensStatus.Idle
-        }
-    }
+    fun cancel() = invalidate(SmartLensStatus.Cancelled)
 
-    fun cancel() {
-        stop(SmartLensStatus.Cancelled)
-        activated = false
-    }
-
-    fun reset() {
-        stop(SmartLensStatus.Idle)
-        activated = false
-        // Leave the reusable result attached to this media until it is invalidated.
-    }
+    fun reset() = invalidate()
 
     fun invalidate(reason: SmartLensStatus = SmartLensStatus.Idle) {
-        reset()
+        generations.advance()
+        requested = false
         result = null
         status = reason
     }
 
-    private fun stop(reason: SmartLensStatus) {
-        generations.advance()
-        requested = false
-        strength = 0f
-        status = reason
-    }
-
     fun update(expected: Long, state: SmartLensStatus) {
-        if (generations.accepts(expected)) status = state
+        if (requested && generations.accepts(expected)) status = state
     }
 
     fun fail(expected: Long, reason: SmartLensStatus) {
-        if (generations.accepts(expected)) {
-            stop(reason)
-            activated = false
-        }
+        if (requested && generations.accepts(expected)) invalidate(reason)
     }
 
     fun publish(expected: Long, value: SmartLensResult): Boolean {
         if (!requested || !generations.accepts(expected)) return false
         result = value
         requested = false
-        status = if (strength > 0f) SmartLensStatus.Completed else SmartLensStatus.Idle
+        status = SmartLensStatus.Completed
         return true
     }
 }
@@ -262,9 +228,6 @@ internal fun rememberNoiseReduction(
                 snapshot = captureNoiseAnimation(animation)
             }
             val captured = snapshot
-            val probe = if (BuildConfig.SMART_LENS_QNN_PROBE) {
-                SmartLensMeasurement(null, requestedBackend = SmartLensBackend.QnnHtp, reuseSession = true, allowFallback = true)
-            } else null
             runSmartLens(
                 context, currentModel, fit,
                 openSource = {
@@ -279,7 +242,7 @@ internal fun rememberNoiseReduction(
                         control.update(request, progress)
                     }
                 },
-                measurement = probe,
+                preferAccelerator = true,
                 publish = { value ->
                     work?.isActive == true && currentControl === control &&
                         (video == null || video.noiseFrame() == frame) &&
@@ -313,7 +276,6 @@ internal fun SmartLensStatus.isWorking() = this == SmartLensStatus.Preparing || 
 internal class NoiseReductionRenderer(bitmap: Bitmap) {
     private var lastWidth = 0
     private var lastHeight = 0
-    private var lastStrength = 0f
     private var lastAdjustment: RenderEffect? = null
     private var lastEffect: RenderEffect? = null
     private val shader = RuntimeShader(NoiseShader).apply {
@@ -323,19 +285,17 @@ internal class NoiseReductionRenderer(bitmap: Bitmap) {
         setFloatUniform("textureSize", bitmap.width.toFloat(), bitmap.height.toFloat())
     }
 
-    fun effect(width: Int, height: Int, strength: Float, adjustment: RenderEffect?): RenderEffect? {
-        if (width <= 0 || height <= 0 || strength == 0f) return adjustment
-        if (width == lastWidth && height == lastHeight && strength == lastStrength && adjustment === lastAdjustment) {
+    fun effect(width: Int, height: Int, adjustment: RenderEffect?): RenderEffect? {
+        if (width <= 0 || height <= 0) return adjustment
+        if (width == lastWidth && height == lastHeight && adjustment === lastAdjustment) {
             return lastEffect
         }
         shader.setFloatUniform("sourceSize", width.toFloat(), height.toFloat())
-        shader.setFloatUniform("strength", strength)
         val noise = AndroidRenderEffect.createRuntimeShaderEffect(shader, "source")
         val combined = if (adjustment == null) noise else
             AndroidRenderEffect.createChainEffect(adjustment.asAndroidRenderEffect(), noise)
         lastWidth = width
         lastHeight = height
-        lastStrength = strength
         lastAdjustment = adjustment
         return combined.asComposeRenderEffect().also { lastEffect = it }
     }
@@ -346,15 +306,12 @@ private const val NoiseShader = """
     uniform shader enhanced;
     uniform float2 sourceSize;
     uniform float2 textureSize;
-    uniform float strength;
 
     half4 main(float2 p) {
         half4 original = source.eval(p);
         half4 ai = enhanced.eval(p / sourceSize * textureSize);
         if (original.a <= 0.0 || ai.a <= 0.0) return original;
-        float3 base = float3(original.rgb) / float(original.a);
-        float3 restored = float3(ai.rgb) / float(ai.a);
-        float3 result = clamp(base + (restored - base) * strength, 0.0, 1.0);
-        return half4(half3(result * float(original.a)), original.a);
+        float3 restored = clamp(float3(ai.rgb) / float(ai.a), 0.0, 1.0);
+        return half4(half3(restored * float(original.a)), original.a);
     }
 """

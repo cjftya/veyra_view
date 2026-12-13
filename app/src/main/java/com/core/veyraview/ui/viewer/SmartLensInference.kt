@@ -6,6 +6,7 @@ import ai.onnxruntime.OrtException
 import ai.onnxruntime.OrtProvider
 import ai.onnxruntime.OrtSession
 import ai.onnxruntime.TensorInfo
+import ai.onnxruntime.providers.NNAPIFlags
 import android.content.Context
 import android.os.SystemClock
 import android.system.ErrnoException
@@ -13,6 +14,7 @@ import android.system.Os
 import androidx.annotation.RequiresApi
 import com.core.veyraview.BuildConfig
 import java.io.File
+import java.util.EnumSet
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,6 +29,7 @@ internal enum class SmartLensBackend(val provider: OrtProvider, val profileName:
     Cpu(OrtProvider.CPU, "CPUExecutionProvider"),
     Xnnpack(OrtProvider.XNNPACK, "XnnpackExecutionProvider"),
     QnnHtp(OrtProvider.QNN, "QNNExecutionProvider"),
+    Nnapi(OrtProvider.NNAPI, "NnapiExecutionProvider"),
 }
 
 // Retain one native session briefly, and only while Adaptive LUT has relinquished its own.
@@ -70,17 +73,24 @@ internal suspend fun withSmartLensInference(
     model: SmartLensModel,
     threads: Int,
     timing: SmartLensMeasurement?,
+    preferAccelerator: Boolean,
     run: suspend (OrtEnvironment, OrtSession) -> Unit,
 ) {
-    val backend = timing?.requestedBackend ?: SmartLensBackend.Cpu
+    val backend = timing?.requestedBackend ?: when {
+        !preferAccelerator -> SmartLensBackend.Cpu
+        BuildConfig.SMART_LENS_QNN_PROBE -> SmartLensBackend.QnnHtp
+        else -> SmartLensBackend.Nnapi
+    }
+    val allowFallback = timing?.allowFallback ?: preferAccelerator
     val environment = OrtEnvironment.getEnvironment()
     timing?.availableProviders = OrtEnvironment.getAvailableProviders().toString()
     try {
         runBackend(context, InferenceKey(model, backend, threads), environment, timing, run)
     } catch (error: OrtException) {
         currentCoroutineContext().ensureActive()
-        if (backend == SmartLensBackend.Cpu || timing?.allowFallback != true) throw error
-        timing.fallbackReason = error.message
+        if (backend == SmartLensBackend.Cpu || !allowFallback) throw error
+        timing?.fallbackReason = error.message
+        viewerEnhancementMetric("smart_lens_accelerator_fallback", 1)
         runBackend(context, InferenceKey(model, SmartLensBackend.Cpu, threads), environment, timing, run)
     }
 }
@@ -118,6 +128,7 @@ private suspend fun runBackend(
     try {
         run(environment, inference.session)
         currentCoroutineContext().ensureActive()
+        viewerEnhancementMetric("smart_lens_backend_${key.backend.name}", 1)
         if (timing?.profile == true) timing.profilePath = inference.session.endProfiling()
         keep = reuseAllowed && smartLensResources(context).allowsIdleSession
     } finally {
@@ -157,6 +168,11 @@ private fun createInference(
         when (key.backend) {
             SmartLensBackend.Cpu -> Unit
             SmartLensBackend.Xnnpack -> options.addXnnpack(mapOf("intra_op_num_threads" to key.threads.toString()))
+            SmartLensBackend.Nnapi -> {
+                // Select a hardware driver. An unsupported graph retries with ORT's CPU path.
+                options.addConfigEntry("session.disable_cpu_ep_fallback", "1")
+                options.addNnapi(EnumSet.of(NNAPIFlags.CPU_DISABLED))
+            }
             SmartLensBackend.QnnHtp -> {
                 if (!BuildConfig.SMART_LENS_QNN_PROBE) throw OrtException("QNN requires the probe build")
                 val fileName = "libQnnHtp.so"
