@@ -12,9 +12,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,7 +47,6 @@ internal class ViewerAdjustmentState(
             selectedAlgorithm = value
             saveAlgorithm(value)
         }
-    var strength by mutableFloatStateOf(1f)
     val analysisCache = LruCache<EnhancementCacheKey, AnalyzedEnhancement>(8)
 
     fun change(values: ViewerAdjustments) {
@@ -59,12 +56,11 @@ internal class ViewerAdjustmentState(
     fun reset() {
         manual = ViewerAdjustments.Original
         automatic = false
-        strength = 1f
     }
 
-    fun effective(auto: EnhancementResult?, autoStrength: Float = if (automatic) strength else 0f): ViewerAdjustment {
+    fun effective(auto: EnhancementResult?, autoStrength: Float = if (automatic) 1f else 0f): ViewerAdjustment {
         return if (auto != null && autoStrength > 0f) ViewerAdjustment(manual, auto, autoStrength)
-        else ViewerAdjustment(manual, strength = strength)
+        else ViewerAdjustment(manual)
     }
 }
 
@@ -82,9 +78,6 @@ internal fun ViewerAdjustmentState.rememberDisplayedAdjustment(
     val target = result.takeIf { automatic }
     val opacity = remember(cover) { Animatable(0f) }
     var displayed by remember(cover) { mutableStateOf<EnhancementResult?>(null) }
-    var lastStrength by remember(cover) { mutableFloatStateOf(strength) }
-    val displayedStrength = if (target == null) lastStrength else strength
-    SideEffect { if (target != null) lastStrength = displayedStrength }
     LaunchedEffect(opacity, target) {
         if (target != null) displayed = target
         val targetOpacity = if (target == null) 0f else 1f
@@ -93,7 +86,7 @@ internal fun ViewerAdjustmentState.rememberDisplayedAdjustment(
         }
         if (target == null) displayed = null
     }
-    return effective(displayed, displayedStrength * opacity.value)
+    return effective(displayed, opacity.value)
 }
 
 @Composable
