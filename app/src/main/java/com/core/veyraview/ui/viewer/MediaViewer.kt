@@ -185,7 +185,8 @@ internal fun MediaViewer(
         mutableStateOf(itemAt(startIndex)?.cover?.isVideo == true)
     }
     var muted by rememberSaveable { mutableStateOf(false) }
-    val adjustments = remember { ViewerAdjustmentState() }
+    val context = LocalContext.current.applicationContext
+    val adjustments = remember(context) { loadViewerAdjustmentState(context) }
     var adjustmentOpen by remember { mutableStateOf(false) }
     var adjustmentDragging by remember { mutableStateOf(false) }
     val adjustmentAvailable = Build.VERSION.SDK_INT >= 33 && LocalView.current.isHardwareAccelerated
@@ -500,12 +501,12 @@ private fun ViewerPage(
             !hdr && displayedBitmap?.isEnhancementSrgb() == true && drawable is BitmapDrawable
         val compatibleColor = sdr || hdrPhoto != null || !colorKnown
         val unavailable = adjustments.algorithm.unavailable(item.cover.isVideo, compatibleColor)
-        var spatialFailure by remember(item.cover, adjustments.algorithm, adjustments.automatic) {
+        var hdrRenderFailure by remember(item.cover, adjustments.algorithm, adjustments.automatic) {
             mutableStateOf<Throwable?>(null)
         }
-        val onSpatialFailure: (Throwable) -> Unit = { error ->
-            if (spatialFailure == null) viewerEnhancementFailure(error)
-            spatialFailure = error
+        val onHdrRenderFailure: (Throwable) -> Unit = { error ->
+            if (hdrRenderFailure == null) viewerEnhancementFailure(error)
+            hdrRenderFailure = error
         }
         val analyzed = if (active && adjustmentAvailable) {
             rememberEnhancementAnalysis(
@@ -513,12 +514,12 @@ private fun ViewerPage(
                 video = video,
                 state = adjustments,
                 hdrPhoto = hdrPhoto,
-                enabled = adjustments.automatic && unavailable == null && spatialFailure == null &&
+                enabled = adjustments.automatic && unavailable == null && hdrRenderFailure == null &&
                     (colorKnown || adjustments.algorithm == EnhancementAlgorithm.Legacy),
             )
         } else null
-        val automaticResult = spatialFailure?.let { Result.failure<EnhancementResult>(it) }
-            ?: analyzed?.result.takeUnless { adjustments.algorithm.spatial && video?.scrubbing == true }
+        val automaticResult = hdrRenderFailure?.let { Result.failure<EnhancementResult>(it) }
+            ?: analyzed
         val originalOpacity by animateFloatAsState(
             if (preview == null || !entering && (drawable != null || video?.rendered == true)) 1f else 0f,
             animationSpec = tween(120),
@@ -569,10 +570,8 @@ private fun ViewerPage(
         val baseEffect = if (adjustment != null && !useDirectBitmap) {
             key(item.cover.uri) {
                 rememberViewerAdjustmentEffect(
-                    adjustment, hdr, adjustments.algorithm.takeIf { video != null && !it.spatial },
+                    adjustment, hdr, adjustments.algorithm.takeIf { video != null },
                     fitted.width, fitted.height,
-                    viewedVideo?.sourceFrameSize ?: photo?.let { android.util.Size(it.width, it.height) },
-                    onSpatialFailure,
                 )
             }
         } else null
@@ -697,7 +696,7 @@ private fun ViewerPage(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (Build.VERSION.SDK_INT >= 33 && useDirectBitmap && adjustment != null && !compare) {
-                        DirectViewerBitmap(directBitmap, item.name, adjustment, onSpatialFailure, hdrPhoto)
+                        DirectViewerBitmap(directBitmap, item.name, adjustment, onHdrRenderFailure, hdrPhoto)
                     } else {
                         if (thumbnail != null && !originalVisible) ViewerBitmap(thumbnail, item.name)
                         if (drawable != null) {
@@ -783,7 +782,7 @@ private fun ViewerPage(
                 exit = slideOutVertically { it / 3 } + fadeOut(),
             ) {
                 ViewerAdjustmentPanel(
-                    adjustments, automaticResult, analyzed?.loadingModel == true, item.cover.isVideo, compatibleColor,
+                    adjustments, automaticResult, item.cover.isVideo, compatibleColor,
                     noise, onCloseAdjustment, onAdjustmentDrag, { compareOriginal = it },
                 )
             }

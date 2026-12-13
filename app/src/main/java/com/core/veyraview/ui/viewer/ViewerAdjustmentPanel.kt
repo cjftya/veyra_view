@@ -151,7 +151,6 @@ private enum class AdjustmentControl(
 internal fun ViewerAdjustmentPanel(
     state: ViewerAdjustmentState,
     automaticResult: Result<EnhancementResult>?,
-    loadingModel: Boolean,
     video: Boolean,
     compatibleColor: Boolean,
     noise: NoiseReductionUi?,
@@ -162,16 +161,10 @@ internal fun ViewerAdjustmentPanel(
     var selected by remember { mutableStateOf(AdjustmentControl.Brightness) }
     val algorithmUnavailable = state.algorithm.unavailable(video, compatibleColor)
     val analyzing = state.automatic && algorithmUnavailable == null && automaticResult == null
-    val progressLabel = if (loadingModel) R.string.viewer_adjust_loading_model else R.string.viewer_adjust_analyzing
+    val progressLabel = R.string.viewer_adjust_analyzing
     val autoMessage = when {
         state.automatic && algorithmUnavailable != null -> algorithmUnavailable
-        loadingModel && analyzing -> progressLabel
-        state.automatic -> when (automaticResult?.exceptionOrNull()) {
-            is SpatialModelMissing -> R.string.viewer_adjust_local_model_required
-            is SpatialVideoConstrained -> R.string.viewer_adjust_spatial_video_constrained
-            null -> null
-            else -> R.string.viewer_adjust_auto_error
-        }
+        state.automatic && automaticResult?.isFailure == true -> R.string.viewer_adjust_auto_error
         else -> null
     }
     val noiseStatus = noise?.control?.status
