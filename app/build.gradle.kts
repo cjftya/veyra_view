@@ -33,8 +33,8 @@ android {
         applicationId = "com.core.veyraview"
         minSdk = 24
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.0.8"
 
         buildConfigField("boolean", "SMART_LENS_QNN_PROBE", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
