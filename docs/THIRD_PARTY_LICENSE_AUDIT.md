@@ -2,6 +2,12 @@
 
 2026-12-05 기준 로컬과 원격 `main`의 시작 커밋은 `0a10407ea54b9b7b637b251ca8180b828c3d3c2e`입니다. 검토 대상은 `app`의 Android 릴리즈입니다.
 
+## v1.0.9 Release 구성
+
+- Android ARM64 Release는 ONNX Runtime Android QNN 1.29.0과 Qualcomm QNN Runtime 2.42.0을 사용해요. QuickSRNet의 가속 경로는 QNN HTP이며, 라이선스 검증에서 실제 AAR의 해시와 APK의 네이티브 파일 목록을 대조해요. [ONNX Runtime Android QNN](https://central.sonatype.com/artifact/com.microsoft.onnxruntime/onnxruntime-android-qnn/1.29.0) · [Qualcomm QNN Runtime](https://central.sonatype.com/artifact/com.qualcomm.qti/qnn-runtime/2.42.0)
+- QNN AAR에 동봉된 Qualcomm AI Stack License 1항의 앱 내 바이너리 배포 조건을 적용해요. 원본 PDF와 고지는 APK에 포함돼요. ONNX Runtime의 MIT 라이선스와 v1.29.0 제3자 고지, Adaptive 3D LUT와 QuickSRNet의 기존 고지도 함께 제공해요. [배포 의존성 및 고지 목록](../app/license-notices/manifest.json)
+- 아래는 이전 버전의 검증 기록이에요. v1.0.9의 배포 항목과 해시는 현재 매니페스트와 의존성 목록을 기준으로 확인해요. [의존성 해시 목록](../app/license-notices/runtime-artifacts.txt)
+
 ## 구성 요소와 고지
 
 [런타임 아카이브 목록](../app/license-notices/runtime-artifacts.txt)에 `releaseRuntimeClasspath`가 제공한 AAR/JAR 82개의 좌표와 SHA-256을 기록했습니다. 앱 목록에는 81개를 표시합니다. Guava의 빈 `listenablefuture` 충돌 방지 아티팩트는 변경을 감지할 수 있도록 기준 목록에 남겨 두었습니다. BOM, 소스·Javadoc 아카이브, 디버그 및 테스트 전용 의존성, `devtool`은 앱 목록에서 제외합니다. R8 최적화 전 릴리즈 런타임 아카이브가 모듈 목록의 기준입니다.
