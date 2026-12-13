@@ -1,4 +1,4 @@
-ONNX Runtime Android 1.22.0 — Java source notices
+ONNX Runtime Android — Java source notices
 
 ai/onnxruntime/MapInfo.java
 ai/onnxruntime/NodeInfo.java

@@ -73,13 +73,13 @@ internal suspend fun withQualityEnhancementInference(
     preferAccelerator: Boolean,
     run: suspend (OrtEnvironment, OrtSession) -> Unit,
 ) {
-    val useQnnProbe = preferAccelerator && BuildConfig.QUALITY_ENHANCEMENT_QNN_PROBE
-    val backend = timing?.requestedBackend ?: if (useQnnProbe) {
+    val useQnn = preferAccelerator && BuildConfig.QUALITY_ENHANCEMENT_QNN_ENABLED
+    val backend = timing?.requestedBackend ?: if (useQnn) {
         QualityEnhancementBackend.QnnHtp
     } else {
         QualityEnhancementBackend.Cpu
     }
-    val allowFallback = timing?.allowFallback ?: useQnnProbe
+    val allowFallback = timing?.allowFallback ?: useQnn
     val environment = OrtEnvironment.getEnvironment()
     timing?.availableProviders = OrtEnvironment.getAvailableProviders().toString()
     try {
@@ -167,7 +167,7 @@ private fun createInference(
             QualityEnhancementBackend.Cpu -> Unit
             QualityEnhancementBackend.Xnnpack -> options.addXnnpack(mapOf("intra_op_num_threads" to key.threads.toString()))
             QualityEnhancementBackend.QnnHtp -> {
-                if (!BuildConfig.QUALITY_ENHANCEMENT_QNN_PROBE) throw OrtException("QNN requires the probe build")
+                if (!BuildConfig.QUALITY_ENHANCEMENT_QNN_ENABLED) throw OrtException("QNN is not enabled in this build")
                 val fileName = "libQnnHtp.so"
                 val library = File(context.applicationInfo.nativeLibraryDir, fileName)
                 if (!library.isFile) throw OrtException("$fileName is missing on this device")

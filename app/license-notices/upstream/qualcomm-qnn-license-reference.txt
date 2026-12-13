@@ -1,0 +1,8 @@
+Qualcomm QNN Runtime 2.42.0
+Copyright Qualcomm Technologies, Inc. All rights reserved.
+
+The runtime is distributed within Veyra View in object-code form under the Qualcomm AI Stack License.
+The original agreement is included in the APK at assets/licenses/upstream/qualcomm-qnn-LICENSE.pdf.
+The accompanying Qualcomm NOTICE is listed separately in this screen.
+
+Source: https://central.sonatype.com/artifact/com.qualcomm.qti/qnn-runtime/2.42.0

@@ -79,7 +79,7 @@ class QualityEnhancementThreadBenchmark {
     fun requireOptIn() {
         assumeTrue(args.getString("qualityEnhancementBenchmark") == "true")
         Log.i(Tag, "${Build.MODEL} Android=${Build.VERSION.RELEASE} ABI=${Build.SUPPORTED_ABIS.first()} " +
-            "ORT=${OrtEnvironment.getEnvironment().version} probe=${BuildConfig.QUALITY_ENHANCEMENT_QNN_PROBE} " +
+            "ORT=${OrtEnvironment.getEnvironment().version} probe=${BuildConfig.QUALITY_ENHANCEMENT_QNN_ENABLED} " +
             "processors=$processors thermal=${thermal()}")
     }
 
