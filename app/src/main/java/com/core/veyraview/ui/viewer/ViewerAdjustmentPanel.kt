@@ -166,13 +166,13 @@ internal fun ViewerAdjustmentPanel(
     val noiseStatus = noise?.control?.status
     val working = noiseStatus?.isWorking() == true
     val noiseMessage = when (noiseStatus) {
-        SmartLensStatus.Preparing -> stringResource(R.string.viewer_sr_prepare)
-        SmartLensStatus.Loading -> stringResource(R.string.viewer_sr_load)
-        is SmartLensStatus.Running -> stringResource(R.string.viewer_sr_tiles, noiseStatus.done, noiseStatus.total)
-        SmartLensStatus.Compositing -> stringResource(R.string.viewer_sr_compose)
-        SmartLensStatus.Completed -> stringResource(R.string.viewer_noise_applied)
-        SmartLensStatus.Failed -> stringResource(R.string.viewer_sr_failed)
-        SmartLensStatus.Constrained -> stringResource(R.string.viewer_sr_resources)
+        QualityEnhancementStatus.Preparing -> stringResource(R.string.viewer_sr_prepare)
+        QualityEnhancementStatus.Loading -> stringResource(R.string.viewer_sr_load)
+        is QualityEnhancementStatus.Running -> stringResource(R.string.viewer_sr_tiles, noiseStatus.done, noiseStatus.total)
+        QualityEnhancementStatus.Compositing -> stringResource(R.string.viewer_sr_compose)
+        QualityEnhancementStatus.Completed -> stringResource(R.string.viewer_noise_applied)
+        QualityEnhancementStatus.Failed -> stringResource(R.string.viewer_sr_failed)
+        QualityEnhancementStatus.Constrained -> stringResource(R.string.viewer_sr_resources)
         else -> noise?.unavailable?.let { stringResource(it) }
     }
     val latestAdjusting by rememberUpdatedState(onAdjusting)

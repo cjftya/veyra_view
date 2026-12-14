@@ -11,7 +11,7 @@ import java.util.Properties
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-internal data class SmartLensModel(
+internal data class QualityEnhancementModel(
     val edge: Int,
     val halo: Int,
     val scale: Int,
@@ -23,7 +23,7 @@ internal data class SmartLensModel(
     val sha256: String,
     val diagnosticFile: File? = null,
 ) {
-    private val asset = "smart_lens/fast.onnx"
+    private val asset = "quality_enhancement/fast.onnx"
 
     suspend fun copyTo(context: Context, file: File) {
         val source = diagnosticFile
@@ -61,15 +61,15 @@ internal data class SmartLensModel(
 }
 
 // Called under viewerInferenceLock. A cancelled or interrupted copy never replaces a verified model.
-internal suspend fun prepareSmartLensModel(context: Context, model: SmartLensModel): File {
-    val directory = File(context.cacheDir, "smart-lens-models")
-    if (!directory.isDirectory && !directory.mkdir()) throw SmartLensResourcesUnavailable()
-    val prefix = if (model.diagnosticFile == null) "smart-lens-fast-" else "smart-lens-diagnostic-"
+internal suspend fun prepareQualityEnhancementModel(context: Context, model: QualityEnhancementModel): File {
+    File(context.cacheDir, "smart-lens-models").deleteRecursively()
+    val directory = File(context.cacheDir, "quality-enhancement-models")
+    if (!directory.isDirectory && !directory.mkdir()) throw QualityEnhancementResourcesUnavailable()
+    val prefix = if (model.diagnosticFile == null) "quality-enhancement-fast-" else "quality-enhancement-diagnostic-"
     val cached = File(directory, "$prefix${model.sha256}.onnx")
     directory.listFiles()?.forEach { entry ->
-        if (entry.name.startsWith("smart-lens-ultra-") ||
-            (entry.name.startsWith(prefix) && entry != cached && entry.extension == "onnx") ||
-            (entry.name.startsWith("smart-lens-") && entry.extension == "pending")
+        if ((entry.name.startsWith(prefix) && entry != cached && entry.extension == "onnx") ||
+            (entry.name.startsWith("quality-enhancement-") && entry.extension == "pending")
         ) entry.delete()
     }
     try {
@@ -80,15 +80,15 @@ internal suspend fun prepareSmartLensModel(context: Context, model: SmartLensMod
     cached.delete()
     val requiredSpace = model.bytes * 2
     if (directory.usableSpace < requiredSpace) {
-        directory.listFiles { entry -> entry.name.startsWith("smart-lens-") && entry.extension == "onnx" }
+        directory.listFiles { entry -> entry.name.startsWith("quality-enhancement-") && entry.extension == "onnx" }
             ?.forEach { it.delete() }
-        if (directory.usableSpace < requiredSpace) throw SmartLensResourcesUnavailable()
+        if (directory.usableSpace < requiredSpace) throw QualityEnhancementResourcesUnavailable()
     }
     val temporary = File.createTempFile(prefix, ".pending", directory)
     try {
         model.copyTo(context, temporary)
         currentCoroutineContext().ensureActive()
-        if (!temporary.renameTo(cached)) throw IOException("Cannot publish verified Smart Lens model")
+        if (!temporary.renameTo(cached)) throw IOException("Cannot publish verified Quality Enhancement model")
         return cached
     } finally {
         temporary.delete()
@@ -96,10 +96,10 @@ internal suspend fun prepareSmartLensModel(context: Context, model: SmartLensMod
 }
 
 // Approval descriptors are shipped with a self-contained ONNX and its license notices.
-internal fun readSmartLensModel(context: Context): SmartLensModel? = runCatching {
+internal fun readQualityEnhancementModel(context: Context): QualityEnhancementModel? = runCatching {
     val assets = context.assets
-    val properties = assets.open("smart_lens/fast.properties").use { Properties().apply { load(it) } }
-    val bundled = assets.list("smart_lens").orEmpty()
+    val properties = assets.open("quality_enhancement/fast.properties").use { Properties().apply { load(it) } }
+    val bundled = assets.list("quality_enhancement").orEmpty()
     require(listOf("fast.onnx", "fast.LICENSE", "fast.NOTICE").all { it in bundled })
     require(properties.getProperty("revision").isNotBlank())
     require(properties.getProperty("source").startsWith("https://"))
@@ -112,7 +112,7 @@ internal fun readSmartLensModel(context: Context): SmartLensModel? = runCatching
     fun type(key: String) = OnnxJavaType.valueOf(properties.getProperty(key)).also {
         require(it == OnnxJavaType.FLOAT)
     }
-    SmartLensModel(
+    QualityEnhancementModel(
         edge, halo, 3, properties.getProperty("input"), properties.getProperty("output"),
         type("inputType"), type("outputType"), bytes, hash,
     )

@@ -128,7 +128,7 @@ def main():
             draw.text((x + 8, y + 6), f"{key}   {label}", fill="white")
             grid.paste(output, (x, y + 28))
     del sessions
-    grid.save(args.out / "smart-lens-comparison.jpg", quality=94, subsampling=0)
+    grid.save(args.out / "quality-enhancement-comparison.jpg", quality=94, subsampling=0)
     latency = {
         edge: {label: benchmark(path, fixture(args.photo[0], edge, "jpeg")[0], threads, args.warm_runs)
                for label, path, threads in models}

@@ -46,7 +46,7 @@ import com.core.veyraview.ui.viewer.MediaViewer
 import com.core.veyraview.ui.viewer.ViewerAdjustmentPanel
 import com.core.veyraview.ui.viewer.ViewerAdjustmentState
 import com.core.veyraview.ui.viewer.ViewerEntryBounds
-import com.core.veyraview.ui.viewer.readSmartLensModel
+import com.core.veyraview.ui.viewer.readQualityEnhancementModel
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
@@ -215,7 +215,7 @@ class ViewerBitmapInteractionTest {
             compose.setContent { MediaViewer(1, { item.takeIf { _ -> it == 0 } }, 0, null, null, { _, _, _ -> }, {}, null, { _, _ -> }, {}) }
             compose.waitUntilExactlyOneExists(hasContentDescription(item.name), 10000)
             compose.runOnIdle { assertEquals(ActivityInfo.COLOR_MODE_HDR, compose.activity.window.colorMode) }
-            if (readSmartLensModel(compose.activity) != null) {
+            if (readQualityEnhancementModel(compose.activity) != null) {
                 openPhotoEnhancement()
                 text(R.string.viewer_sr_media_unsupported).assertExists()
                 compose.runOnIdle { assertEquals(ActivityInfo.COLOR_MODE_HDR, compose.activity.window.colorMode) }
@@ -264,7 +264,7 @@ class ViewerBitmapInteractionTest {
 
     @Test
     fun translucentPngCanUseFast() {
-        assumeTrue(readSmartLensModel(compose.activity) != null)
+        assumeTrue(readQualityEnhancementModel(compose.activity) != null)
         val file = File.createTempFile("viewer-lens-alpha-", ".png", compose.activity.cacheDir)
         val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
         try {
@@ -285,10 +285,10 @@ class ViewerBitmapInteractionTest {
 
     @Test
     fun heicStillCanUseFast() {
-        assumeTrue(readSmartLensModel(compose.activity) != null)
+        assumeTrue(readQualityEnhancementModel(compose.activity) != null)
         val file = File.createTempFile("viewer-lens-", ".heic", compose.activity.cacheDir)
         try {
-            InstrumentationRegistry.getInstrumentation().context.assets.open("smart-lens-still.heic").use { source ->
+            InstrumentationRegistry.getInstrumentation().context.assets.open("quality-enhancement-still.heic").use { source ->
                 file.outputStream().use { source.copyTo(it) }
             }
             showStill(file, "image/heic")
@@ -302,10 +302,10 @@ class ViewerBitmapInteractionTest {
 
     @Test
     fun animatedGifRequiresPauseAndClearsOnResume() {
-        assumeTrue(readSmartLensModel(compose.activity) != null)
+        assumeTrue(readQualityEnhancementModel(compose.activity) != null)
         val file = File.createTempFile("viewer-lens-animation-", ".gif", compose.activity.cacheDir)
         try {
-            InstrumentationRegistry.getInstrumentation().context.assets.open("smart-lens-animation.gif").use { source ->
+            InstrumentationRegistry.getInstrumentation().context.assets.open("quality-enhancement-animation.gif").use { source ->
                 file.outputStream().use { source.copyTo(it) }
             }
             showStill(file, "image/gif", waitForName = false)
@@ -329,10 +329,10 @@ class ViewerBitmapInteractionTest {
 
     @Test
     fun embeddedMotionVideoRequiresPauseAndClearsOnResume() {
-        assumeTrue(readSmartLensModel(compose.activity) != null)
+        assumeTrue(readQualityEnhancementModel(compose.activity) != null)
         val file = File.createTempFile("viewer-lens-motion-", ".jpg", compose.activity.cacheDir)
         try {
-            InstrumentationRegistry.getInstrumentation().context.assets.open("smart-lens-motion-photo.jpg").use { source ->
+            InstrumentationRegistry.getInstrumentation().context.assets.open("quality-enhancement-motion-photo.jpg").use { source ->
                 file.outputStream().use { source.copyTo(it) }
             }
             showStill(file, "image/jpeg")
@@ -370,7 +370,7 @@ class ViewerBitmapInteractionTest {
 
     @Test
     fun qualityEnhancementRequiresStartAndResetClearsResult() {
-        assumeTrue(readSmartLensModel(compose.activity) != null)
+        assumeTrue(readQualityEnhancementModel(compose.activity) != null)
         val file = writePhoto(128)
         try {
             showStill(file, "image/png")
@@ -390,16 +390,16 @@ class ViewerBitmapInteractionTest {
 
     @Test
     fun videoNoiseRequiresPauseAndClearsOnResume() {
-        checkVideoLens("smart-lens-test-pattern.mp4", false)
+        checkVideoLens("quality-enhancement-test-pattern.mp4", false)
     }
 
     @Test
     fun hlgVideoKeepsHdrDisplayAndShowsNoiseUnavailable() {
-        checkVideoLens("smart-lens-hlg.mp4", true)
+        checkVideoLens("quality-enhancement-hlg.mp4", true)
     }
 
     private fun checkVideoLens(asset: String, hdr: Boolean) {
-        assumeTrue(readSmartLensModel(compose.activity) != null)
+        assumeTrue(readQualityEnhancementModel(compose.activity) != null)
         val file = File.createTempFile("viewer-lens-video-", ".mp4", compose.activity.cacheDir)
         try {
             InstrumentationRegistry.getInstrumentation().context.assets.open(asset).use { source ->

@@ -47,7 +47,7 @@ private fun decodeOriginal(resolver: ContentResolver, uri: Uri, pixelBudget: Lon
     }
 
 @RequiresApi(28)
-internal fun decodeSmartLensFallback(resolver: ContentResolver, uri: Uri): Bitmap =
+internal fun decodeQualityEnhancementFallback(resolver: ContentResolver, uri: Uri): Bitmap =
     ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
         val (width, height) = viewerDecodeSize(info.size.width, info.size.height, 1_048_576)
         decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)

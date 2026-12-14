@@ -93,8 +93,18 @@ abstract class GenerateLicenseNotices extends DefaultTask {
                 problems << "Unsupported release archive for ${coordinate}: ${archive.name}. Review its contents."
             } else {
                 new ZipFile(archive).withCloseable { zip ->
+                    def licensePdf = library?.embeddedLicensePdf
+                    if (licensePdf) {
+                        def member = zip.getEntry(licensePdf)
+                        if (member == null) {
+                            problems << "Missing ${licensePdf} in ${coordinate}."
+                        } else {
+                            def target = new File(output, "licenses/upstream/${library.id}-LICENSE.pdf")
+                            target.bytes = zip.getInputStream(member).withCloseable { it.readAllBytes() }
+                        }
+                    }
                     zip.entries().each { member ->
-                        if (member.directory) return
+                        if (member.directory || member.name == licensePdf) return
                         if (member.name.startsWith('jni/') && member.name.endsWith('.so')) {
                             nativeLibraries << member.name.substring(4)
                         }
@@ -273,7 +283,7 @@ abstract class VerifyPackagedNotices extends DefaultTask {
                 def nativePrefix = "${prefix}lib/"
                 def actualNative = zip.entries().findAll { it.name.startsWith(nativePrefix) && it.name.endsWith('.so') }
                     .collect { it.name.substring(nativePrefix.length()) } as Set
-                def expectedNative = manifest.nativeLibraries as Set
+                def expectedNative = (manifest.packagedNativeLibraries ?: manifest.nativeLibraries) as Set
                 if (actualNative != expectedNative) {
                     throw new GradleException("${archive.name}: unexpected native inventory. Added: ${actualNative - expectedNative}; missing: ${expectedNative - actualNative}.")
                 }

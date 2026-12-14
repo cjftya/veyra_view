@@ -8,7 +8,7 @@ plugins {
 
 apply(from = rootProject.file("gradle/license-notices.gradle"))
 
-val smartLensQnnProbe = providers.gradleProperty("smartLensQnnProbe").map(String::toBoolean).orElse(false)
+val qualityEnhancementQnnProbe = providers.gradleProperty("qualityEnhancementQnnProbe").map(String::toBoolean).orElse(false)
 
 androidComponents.onVariants { variant ->
     val configureLicenseNotices = extra["configureLicenseNotices"] as Closure<*>
@@ -33,38 +33,42 @@ android {
         applicationId = "com.core.veyraview"
         minSdk = 24
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.0.8"
+        versionCode = 3
+        versionName = "1.0.9"
 
-        buildConfigField("boolean", "SMART_LENS_QNN_PROBE", "false")
+        buildConfigField("boolean", "QUALITY_ENHANCEMENT_QNN_ENABLED", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         debug {
-            if (smartLensQnnProbe.get()) {
+            if (qualityEnhancementQnnProbe.get()) {
                 applicationIdSuffix = ".qnnprobe"
                 ndk.abiFilters.add("arm64-v8a")
-                buildConfigField("boolean", "SMART_LENS_QNN_PROBE", "true")
+                buildConfigField("boolean", "QUALITY_ENHANCEMENT_QNN_ENABLED", "true")
             }
         }
         release {
+            ndk.abiFilters.add("arm64-v8a")
+            buildConfigField("boolean", "QUALITY_ENHANCEMENT_QNN_ENABLED", "true")
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
     }
-    if (smartLensQnnProbe.get()) {
-        sourceSets.named("debug") { manifest.srcFile("src/qnnProbe/AndroidManifest.xml") }
+    sourceSets.named("release") { manifest.srcFile("src/qnn/AndroidManifest.xml") }
+    if (qualityEnhancementQnnProbe.get()) {
+        sourceSets.named("debug") { manifest.srcFile("src/qnn/AndroidManifest.xml") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
     packaging {
-        // Compress ONNX Runtime in the universal APK while retaining all supported ABIs.
+        // QNN loads the HTP runtime and DSP skeletons from extracted native libraries.
         jniLibs.useLegacyPackaging = true
+        jniLibs.excludes.addAll(setOf("**/libQnnGpu.so", "**/libQnnDsp*.so"))
     }
     buildFeatures {
         compose = true
@@ -75,9 +79,10 @@ android {
 dependencies {
     implementation(libs.androidx.media3.exoplayer)
     val standardOrt = "com.microsoft.onnxruntime:onnxruntime-android:1.22.0"
-    releaseImplementation(standardOrt)
-    if (smartLensQnnProbe.get()) {
-        debugImplementation("com.microsoft.onnxruntime:onnxruntime-android-qnn:1.29.0")
+    val qnnOrt = "com.microsoft.onnxruntime:onnxruntime-android-qnn:1.29.0"
+    releaseImplementation(qnnOrt)
+    if (qualityEnhancementQnnProbe.get()) {
+        debugImplementation(qnnOrt)
     } else {
         debugImplementation(standardOrt)
     }

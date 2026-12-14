@@ -2,6 +2,12 @@
 
 2026-12-05 기준 로컬과 원격 `main`의 시작 커밋은 `0a10407ea54b9b7b637b251ca8180b828c3d3c2e`입니다. 검토 대상은 `app`의 Android 릴리즈입니다.
 
+## v1.0.9 Release 구성
+
+- Android ARM64 Release는 ONNX Runtime Android QNN 1.29.0과 Qualcomm QNN Runtime 2.42.0을 사용해요. QuickSRNet의 가속 경로는 QNN HTP이며, 라이선스 검증에서 실제 AAR의 해시와 APK의 네이티브 파일 목록을 대조해요. [ONNX Runtime Android QNN](https://central.sonatype.com/artifact/com.microsoft.onnxruntime/onnxruntime-android-qnn/1.29.0) · [Qualcomm QNN Runtime](https://central.sonatype.com/artifact/com.qualcomm.qti/qnn-runtime/2.42.0)
+- QNN AAR에 동봉된 Qualcomm AI Stack License 1항의 앱 내 바이너리 배포 조건을 적용해요. 원본 PDF와 고지는 APK에 포함돼요. ONNX Runtime의 MIT 라이선스와 v1.29.0 제3자 고지, Adaptive 3D LUT와 QuickSRNet의 기존 고지도 함께 제공해요. [배포 의존성 및 고지 목록](../app/license-notices/manifest.json)
+- 아래는 이전 버전의 검증 기록이에요. v1.0.9의 배포 항목과 해시는 현재 매니페스트와 의존성 목록을 기준으로 확인해요. [의존성 해시 목록](../app/license-notices/runtime-artifacts.txt)
+
 ## 구성 요소와 고지
 
 [런타임 아카이브 목록](../app/license-notices/runtime-artifacts.txt)에 `releaseRuntimeClasspath`가 제공한 AAR/JAR 82개의 좌표와 SHA-256을 기록했습니다. 앱 목록에는 81개를 표시합니다. Guava의 빈 `listenablefuture` 충돌 방지 아티팩트는 변경을 감지할 수 있도록 기준 목록에 남겨 두었습니다. BOM, 소스·Javadoc 아카이브, 디버그 및 테스트 전용 의존성, `devtool`은 앱 목록에서 제외합니다. R8 최적화 전 릴리즈 런타임 아카이브가 모듈 목록의 기준입니다.
@@ -26,10 +32,10 @@ ONNX Runtime AAR에는 4개 ABI 각각에 `libonnxruntime.so`와 `libonnxruntime
 
 | 모델 | 출처 및 원본 | 변환 및 검토 결과 |
 | --- | --- | --- |
-| Noise Reduction (Fast) | AIMET Model Zoo `1bd2bf5b17cdda9251437c444009b29e1a25054b`. `fast.properties`에 기록된 FP32 체크포인트 SHA-256은 `e732c4f72b47335cdc85c28da307fcb5adb96b24f3328a68efe53f52a3947879`입니다. [원본 라이선스](https://github.com/quic/aimet-model-zoo/blob/1bd2bf5b17cdda9251437c444009b29e1a25054b/LICENSE.md), [체크포인트 릴리즈](https://github.com/quic/aimet-model-zoo/releases/tag/phase_2_january_artifacts) | `scripts/export_smart_lens_fast.py`로 128×128 고정 입력 FP32 ONNX를 생성했습니다. 프로젝트의 BSD-3-Clause LICENSE가 앱의 `fast.LICENSE`와 일치하고, 원본 저장소의 `NOTICE.txt`도 포함됩니다. Qualcomm AI Hub가 해당 3× 모델을 BSD-3-Clause로 명시하고, 공식 로더가 동일한 FP32 파일을 사용합니다. `VERIFIED` [Qualcomm 모델 카드](https://aihub.qualcomm.com/models/quicksrnetlarge), [공식 로더](https://github.com/qualcomm/ai-hub-models/blob/main/src/qai_hub_models/models/quicksrnetlarge/model.py) |
+| Noise Reduction (Fast) | AIMET Model Zoo `1bd2bf5b17cdda9251437c444009b29e1a25054b`. `fast.properties`에 기록된 FP32 체크포인트 SHA-256은 `e732c4f72b47335cdc85c28da307fcb5adb96b24f3328a68efe53f52a3947879`입니다. [원본 라이선스](https://github.com/quic/aimet-model-zoo/blob/1bd2bf5b17cdda9251437c444009b29e1a25054b/LICENSE.md), [체크포인트 릴리즈](https://github.com/quic/aimet-model-zoo/releases/tag/phase_2_january_artifacts) | `scripts/export_quality_enhancement_fast.py`로 128×128 고정 입력 FP32 ONNX를 생성했습니다. 프로젝트의 BSD-3-Clause LICENSE가 앱의 `fast.LICENSE`와 일치하고, 원본 저장소의 `NOTICE.txt`도 포함됩니다. Qualcomm AI Hub가 해당 3× 모델을 BSD-3-Clause로 명시하고, 공식 로더가 동일한 FP32 파일을 사용합니다. `VERIFIED` [Qualcomm 모델 카드](https://aihub.qualcomm.com/models/quicksrnetlarge), [공식 로더](https://github.com/qualcomm/ai-hub-models/blob/main/src/qai_hub_models/models/quicksrnetlarge/model.py) |
 | 자동 색상 보정 | Image-Adaptive 3DLUT `b491f6df64a588864739a157db271e5c848e1805`. 다운로드한 `classifier.pth`의 SHA-256은 `bae9865395625ecae58cfe86147e521093bb1e29e7b2544e02adb238b8035021`, `LUTs.pth`의 SHA-256은 `c1bb2bc4b7239c1a7e96159f5923123ba796b1fceb0b8c3132b423ea825b821a`입니다. [sRGB 체크포인트](https://github.com/HuiZeng/Image-Adaptive-3DLUT/tree/b491f6df64a588864739a157db271e5c848e1805/pretrained_models/sRGB), [원본 라이선스](https://github.com/HuiZeng/Image-Adaptive-3DLUT/blob/b491f6df64a588864739a157db271e5c848e1805/LICENSE) | `scripts/convert_adaptive_lut.py`로 ONNX 분류기와 little-endian FP32 LUT를 생성했습니다. 앱의 LICENSE와 원본 Apache-2.0 문서가 일치합니다. 작성자인 Hui Zeng이 저장소 라이선스 문의에 Apache 라이선스를 명시했다고 답했습니다. LICENSE를 추가한 시점에 동일한 두 sRGB 가중치가 저장소에 이미 포함돼 있었으며, 사용한 리비전과 Git blob이 일치합니다. APK에는 변환 가중치와 고지를 포함합니다. FiveK 학습 이미지에는 별도 조건이 있으며 APK에 포함하지 않습니다. `VERIFIED` [작성자 답변](https://github.com/HuiZeng/Image-Adaptive-3DLUT/issues/42#issuecomment-925451093), [LICENSE 추가 커밋](https://github.com/HuiZeng/Image-Adaptive-3DLUT/commit/9b59e5db413213ca39ddd7bb5e20b28dc42467bd), [FiveK 고지](https://data.csail.mit.edu/graphics/fivek/) |
 
-앱에 포함된 변환본은 현재 SHA-256을 [매니페스트](../app/license-notices/manifest.json)에 기록했습니다. 변환 설정과 기존 검증 결과는 [Smart Lens 검증 보고서](../SMART_LENS_VALIDATION.md)에 있습니다.
+앱에 포함된 변환본은 현재 SHA-256을 [매니페스트](../app/license-notices/manifest.json)에 기록했습니다. 변환 설정과 기존 검증 결과는 [초기 화질 보정 실험 기록](archive/SMART_LENS_VALIDATION.md)에 있습니다.
 
 AIMET Model Zoo의 원본 `NOTICE.txt` SHA-256은 `70905c309d9beb01f03e6ddc5040fcfa93fc6f2dc4c27929b9fdfd4033f1bce9`입니다. 앱에는 원문의 잘못 인코딩된 UTF-8 바이트 시퀀스 한 곳을 표준 대체 문자(`�`)로 표시한 전문을 포함했습니다. [원본 NOTICE](https://github.com/quic/aimet-model-zoo/blob/1bd2bf5b17cdda9251437c444009b29e1a25054b/NOTICE.txt)
 

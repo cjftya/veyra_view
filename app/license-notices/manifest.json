@@ -1,9 +1,9 @@
 {
   "entries": [
     {
-      "id": "smart-lens-fast",
+      "id": "quality-enhancement-fast",
       "category": "AI_MODEL",
-      "displayName": "Noise Reduction",
+      "displayName": "Image quality enhancement",
       "upstreamName": "QuickSRNet Large 3x",
       "revision": "1bd2bf5b17cdda9251437c444009b29e1a25054b",
       "license": "BSD-3-Clause (BSD 3-Clause License)",
@@ -14,9 +14,9 @@
         "https://github.com/qualcomm/ai-hub-models/blob/main/src/qai_hub_models/models/quicksrnetlarge/model.py"
       ],
       "documents": [
-        {"type": "LICENSE", "path": "smart_lens/fast.LICENSE"},
-        {"type": "NOTICE", "path": "smart_lens/fast.NOTICE"},
-        {"type": "THIRD_PARTY", "path": "smart_lens/fast.UPSTREAM-NOTICE.txt", "name": "AIMET Model Zoo"}
+        {"type": "LICENSE", "path": "quality_enhancement/fast.LICENSE"},
+        {"type": "NOTICE", "path": "quality_enhancement/fast.NOTICE"},
+        {"type": "THIRD_PARTY", "path": "quality_enhancement/fast.UPSTREAM-NOTICE.txt", "name": "AIMET Model Zoo"}
       ],
       "review": "VERIFIED: Qualcomm AI Hub identifies the 3x model as BSD-3-Clause and its loader uses the exact upstream FP32 release artifact. The ONNX distribution includes the BSD license and upstream notices."
     },
@@ -63,28 +63,74 @@
     {"id":"kotlinx", "displayName":"Kotlin libraries (kotlinx)", "groups":["org.jetbrains.kotlinx"], "source":"https://github.com/Kotlin", "license":"Apache-2.0", "licenseFile":"Apache-2.0.txt"},
     {
       "id":"onnxruntime", "displayName":"ONNX Runtime", "groups":["com.microsoft.onnxruntime"],
-      "source":"https://central.sonatype.com/artifact/com.microsoft.onnxruntime/onnxruntime-android/1.22.0",
+      "source":"https://central.sonatype.com/artifact/com.microsoft.onnxruntime/onnxruntime-android-qnn/1.29.0",
       "license":"MIT", "licenseFile":"onnxruntime-LICENSE.txt",
       "additionalDocuments":[
         {"type":"NOTICE", "file":"onnxruntime-java-NOTICE.txt", "name":"ONNX Runtime Java"},
         {"type":"THIRD_PARTY", "file":"onnxruntime-ThirdPartyNotices.txt"}
       ],
-      "review":"VERIFIED: Microsoft.ML.OnnxRuntime 1.22.0 on NuGet contains the byte-identical Android AAR and publishes both notices."
+      "review":"VERIFIED: The pinned Microsoft Android QNN AAR is published under MIT. ONNX Runtime third-party notices are retained from the v1.29.0 source."
+    },
+    {
+      "id":"qualcomm-qnn", "displayName":"Qualcomm QNN HTP Runtime", "groups":["com.qualcomm.qti"],
+      "source":"https://central.sonatype.com/artifact/com.qualcomm.qti/qnn-runtime/2.42.0",
+      "license":"Qualcomm AI Stack License", "licenseFile":"qualcomm-qnn-license-reference.txt",
+      "embeddedLicensePdf":"LICENSE.pdf",
+      "review":"VERIFIED: The exact AAR includes the AI Stack License and Qualcomm notices. Section 1 permits object-code redistribution within an application. The original PDF and NOTICE are carried in the APK."
     }
   ],
   "emptyArtifacts": ["com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava"],
   "assetHashes": {
     "adaptive_lut/basis.rgbf32":"f2279e4b88cd9d5e50c2f72e37b99a7dad050ac5b32af8add5b0f933448594d7",
     "adaptive_lut/classifier.onnx":"aebe714e4cee3e15f980fbbdfffb98c921b9cd0873ff16fd7a0f0f9b986efdec",
-    "smart_lens/fast.onnx":"a48aff00a278b166543e24aecd3f6a36910e0977d2f88c128dc85356b3c4c5af",
-    "smart_lens/fast.properties":"c313c200554b1033d1ec49e93feae272cb4ec3bf15abddcaf672d13673c22c6f"
+    "quality_enhancement/fast.onnx":"a48aff00a278b166543e24aecd3f6a36910e0977d2f88c128dc85356b3c4c5af",
+    "quality_enhancement/fast.properties":"c313c200554b1033d1ec49e93feae272cb4ec3bf15abddcaf672d13673c22c6f"
   },
   "nativeLibraries": [
-    "arm64-v8a/libandroidx.graphics.path.so", "armeabi-v7a/libandroidx.graphics.path.so",
-    "x86/libandroidx.graphics.path.so", "x86_64/libandroidx.graphics.path.so",
-    "arm64-v8a/libonnxruntime.so", "arm64-v8a/libonnxruntime4j_jni.so",
-    "armeabi-v7a/libonnxruntime.so", "armeabi-v7a/libonnxruntime4j_jni.so",
-    "x86/libonnxruntime.so", "x86/libonnxruntime4j_jni.so",
-    "x86_64/libonnxruntime.so", "x86_64/libonnxruntime4j_jni.so"
+    "arm64-v8a/libQnnDsp.so",
+    "arm64-v8a/libQnnDspV66Skel.so",
+    "arm64-v8a/libQnnDspV66Stub.so",
+    "arm64-v8a/libQnnGpu.so",
+    "arm64-v8a/libQnnHtp.so",
+    "arm64-v8a/libQnnHtpPrepare.so",
+    "arm64-v8a/libQnnHtpV68Skel.so",
+    "arm64-v8a/libQnnHtpV68Stub.so",
+    "arm64-v8a/libQnnHtpV69Skel.so",
+    "arm64-v8a/libQnnHtpV69Stub.so",
+    "arm64-v8a/libQnnHtpV73Skel.so",
+    "arm64-v8a/libQnnHtpV73Stub.so",
+    "arm64-v8a/libQnnHtpV75Skel.so",
+    "arm64-v8a/libQnnHtpV75Stub.so",
+    "arm64-v8a/libQnnHtpV79Skel.so",
+    "arm64-v8a/libQnnHtpV79Stub.so",
+    "arm64-v8a/libQnnHtpV81Skel.so",
+    "arm64-v8a/libQnnHtpV81Stub.so",
+    "arm64-v8a/libQnnSystem.so",
+    "arm64-v8a/libandroidx.graphics.path.so",
+    "arm64-v8a/libonnxruntime.so",
+    "arm64-v8a/libonnxruntime4j_jni.so",
+    "armeabi-v7a/libandroidx.graphics.path.so",
+    "x86/libandroidx.graphics.path.so",
+    "x86_64/libandroidx.graphics.path.so"
+  ],
+  "packagedNativeLibraries": [
+    "arm64-v8a/libQnnHtp.so",
+    "arm64-v8a/libQnnHtpPrepare.so",
+    "arm64-v8a/libQnnHtpV68Skel.so",
+    "arm64-v8a/libQnnHtpV68Stub.so",
+    "arm64-v8a/libQnnHtpV69Skel.so",
+    "arm64-v8a/libQnnHtpV69Stub.so",
+    "arm64-v8a/libQnnHtpV73Skel.so",
+    "arm64-v8a/libQnnHtpV73Stub.so",
+    "arm64-v8a/libQnnHtpV75Skel.so",
+    "arm64-v8a/libQnnHtpV75Stub.so",
+    "arm64-v8a/libQnnHtpV79Skel.so",
+    "arm64-v8a/libQnnHtpV79Stub.so",
+    "arm64-v8a/libQnnHtpV81Skel.so",
+    "arm64-v8a/libQnnHtpV81Stub.so",
+    "arm64-v8a/libQnnSystem.so",
+    "arm64-v8a/libandroidx.graphics.path.so",
+    "arm64-v8a/libonnxruntime.so",
+    "arm64-v8a/libonnxruntime4j_jni.so"
   ]
 }

@@ -105,16 +105,16 @@ internal class ViewerVideoState(
     var scrubbing by mutableStateOf(false)
     var invalidNoiseTimestamp by mutableStateOf<Long?>(null)
         private set
-    var smartLensWork: Job? = null
+    var qualityEnhancementWork: Job? = null
     private var pendingResume: Job? = null
 
-    fun invalidateSmartLensFrame() {
-        smartLensWork?.cancel()
+    fun invalidateQualityEnhancementFrame() {
+        qualityEnhancementWork?.cancel()
     }
 
     fun invalidateNoiseForSeek() {
         invalidNoiseTimestamp = texture?.surfaceTexture?.timestamp
-        invalidateSmartLensFrame()
+        invalidateQualityEnhancementFrame()
     }
 
     fun togglePlayback() {
@@ -123,8 +123,8 @@ internal class ViewerVideoState(
             player.pause()
         } else {
             if (pendingResume?.isActive == true) return
-            val work = smartLensWork
-            invalidateSmartLensFrame()
+            val work = qualityEnhancementWork
+            invalidateQualityEnhancementFrame()
             fun resume() {
                 if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false) return
                 if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
@@ -210,7 +210,7 @@ internal fun rememberViewerVideo(uri: Uri, muted: Boolean, motion: MotionPhotoVi
                 reason: Int,
             ) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
-                    state.invalidateSmartLensFrame()
+                    state.invalidateQualityEnhancementFrame()
                     state.analysisPosition = VideoAnalysisPosition(
                         newPosition.positionMs,
                         state.analysisPosition.generation + 1,
@@ -221,7 +221,7 @@ internal fun rememberViewerVideo(uri: Uri, muted: Boolean, motion: MotionPhotoVi
             override fun onEvents(player: Player, events: Player.Events) {
                 state.playing = player.playWhenReady && player.playbackState != Player.STATE_ENDED
                 if (motion != null && player.playbackState == Player.STATE_ENDED) state.finished = true
-                if (player.playWhenReady || player.playbackState != Player.STATE_READY) state.invalidateSmartLensFrame()
+                if (player.playWhenReady || player.playbackState != Player.STATE_READY) state.invalidateQualityEnhancementFrame()
                 state.advancing = player.isPlaying
                 state.ready = player.playbackState == Player.STATE_READY
                 state.durationMs = player.duration.coerceAtLeast(0L)
@@ -348,7 +348,7 @@ private fun VideoTransportBar(
                 value = fraction,
                 onValueChange = {
                     video.scrubbing = true
-                    video.invalidateSmartLensFrame()
+                    video.invalidateQualityEnhancementFrame()
                     scrubFraction = it
                 },
                 onValueChangeFinished = {

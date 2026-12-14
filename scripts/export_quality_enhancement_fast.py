@@ -1,6 +1,6 @@
 """Export and check Qualcomm's original QuickSRNet Large FP32 3× checkpoint.
 
-Pass the checkpoint and pinned upstream model/ directory. See the Smart Lens report
+Pass the checkpoint and pinned upstream model/ directory. See the Quality Enhancement report
 for source URLs and hashes. This development tool never runs in the app.
 """
 

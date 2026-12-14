@@ -3,12 +3,12 @@ package com.core.veyraview.ui.viewer
 import android.os.PowerManager
 import androidx.annotation.RequiresApi
 
-internal val smartLensThreadCandidates = listOf(1, 2, 4, 6)
+internal val qualityEnhancementThreadCandidates = listOf(1, 2, 4, 6)
 
-internal const val SmartLensMinMemoryHeadroom = 256L * 1024 * 1024
+internal const val QualityEnhancementMinMemoryHeadroom = 256L * 1024 * 1024
 private const val ParallelMemoryHeadroom = 512L * 1024 * 1024
 
-internal data class SmartLensResources(
+internal data class QualityEnhancementResources(
     val lowRam: Boolean,
     val lowMemory: Boolean,
     val availableBytes: Long,
@@ -22,19 +22,19 @@ internal data class SmartLensResources(
 
     @get:RequiresApi(29)
     val allowsInference: Boolean
-        get() = smartLensMemoryAllows(lowRam, lowMemory, availableBytes, thresholdBytes) &&
+        get() = qualityEnhancementMemoryAllows(lowRam, lowMemory, availableBytes, thresholdBytes) &&
             thermalStatus < PowerManager.THERMAL_STATUS_SEVERE
 }
 
 @RequiresApi(29)
-internal fun selectSmartLensIntraOpThreads(
+internal fun selectQualityEnhancementIntraOpThreads(
     availableProcessors: Int,
-    resources: SmartLensResources,
+    resources: QualityEnhancementResources,
     benchmarkThreads: Int? = null,
 ): Int? {
     if (!resources.allowsInference) return null
     val processors = availableProcessors.coerceAtLeast(1)
-    val benchmark = benchmarkThreads?.takeIf { it in smartLensThreadCandidates && it <= processors }
+    val benchmark = benchmarkThreads?.takeIf { it in qualityEnhancementThreadCandidates && it <= processors }
     if (resources.availableBytes - resources.thresholdBytes < ParallelMemoryHeadroom ||
         resources.thermalStatus != PowerManager.THERMAL_STATUS_NONE &&
         resources.thermalStatus != PowerManager.THERMAL_STATUS_LIGHT

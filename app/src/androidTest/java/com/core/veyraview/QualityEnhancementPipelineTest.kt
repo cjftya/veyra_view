@@ -15,15 +15,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.core.veyraview.ui.viewer.NoiseReductionControl
-import com.core.veyraview.ui.viewer.SmartLensFrame
-import com.core.veyraview.ui.viewer.SmartLensPhoto
-import com.core.veyraview.ui.viewer.SmartLensResult
-import com.core.veyraview.ui.viewer.SmartLensStatus
-import com.core.veyraview.ui.viewer.prepareSmartLensModel
-import com.core.veyraview.ui.viewer.releaseSmartLensInference
+import com.core.veyraview.ui.viewer.QualityEnhancementFrame
+import com.core.veyraview.ui.viewer.QualityEnhancementPhoto
+import com.core.veyraview.ui.viewer.QualityEnhancementResult
+import com.core.veyraview.ui.viewer.QualityEnhancementStatus
+import com.core.veyraview.ui.viewer.prepareQualityEnhancementModel
+import com.core.veyraview.ui.viewer.releaseQualityEnhancementInference
 import com.core.veyraview.ui.viewer.viewerInferenceLock
-import com.core.veyraview.ui.viewer.readSmartLensModel
-import com.core.veyraview.ui.viewer.runSmartLens
+import com.core.veyraview.ui.viewer.readQualityEnhancementModel
+import com.core.veyraview.ui.viewer.runQualityEnhancement
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.withLock
@@ -37,7 +37,7 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 33)
-class SmartLensPipelineTest {
+class QualityEnhancementPipelineTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
@@ -45,7 +45,7 @@ class SmartLensPipelineTest {
         val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         try {
             val control = NoiseReductionControl()
-            val result = SmartLensResult(bitmap)
+            val result = QualityEnhancementResult(bitmap)
             assertFalse(control.requested)
             assertNull(control.result)
             control.start()
@@ -81,7 +81,7 @@ class SmartLensPipelineTest {
             val exif = ExifInterface(file)
             exif.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_TRANSVERSE.toString())
             exif.saveAttributes()
-            SmartLensPhoto.open(context.contentResolver, Uri.fromFile(file)).use { source ->
+            QualityEnhancementPhoto.open(context.contentResolver, Uri.fromFile(file)).use { source ->
                 assertEquals(16, source.width)
                 assertEquals(32, source.height)
                 source.read(IntRect(0, 0, 8, 8), 1, Canvas(tile), RectF(0f, 0f, 8f, 8f))
@@ -98,7 +98,7 @@ class SmartLensPipelineTest {
 
     @Test
     fun repeatedModelSessionsRetainVerifiedFiles() = runBlocking {
-        val model = requireNotNull(readSmartLensModel(context))
+        val model = requireNotNull(readQualityEnhancementModel(context))
         val frame = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
         val runtime = Runtime.getRuntime()
         fun sample() = listOf(runtime.totalMemory() - runtime.freeMemory(), Debug.getNativeHeapAllocatedSize(), Debug.getPss() * 1024L)
@@ -108,11 +108,11 @@ class SmartLensPipelineTest {
             val peak = before.toMutableList()
             val started = SystemClock.elapsedRealtime()
             repeat(30) {
-                runSmartLens(
+                runQualityEnhancement(
                     context, model, Size(72f, 72f),
-                    openSource = { SmartLensFrame(frame) },
+                    openSource = { QualityEnhancementFrame(frame) },
                     progress = {
-                        if (it is SmartLensStatus.Running && it.done == it.total) {
+                        if (it is QualityEnhancementStatus.Running && it.done == it.total) {
                             sample().forEachIndexed { i, bytes -> peak[i] = maxOf(peak[i], bytes) }
                         }
                     },
@@ -120,13 +120,13 @@ class SmartLensPipelineTest {
                 )
             }
             Log.i(
-                "SmartLensTest",
+                "QualityEnhancementTest",
                 "java/native/pss bytes baseline=$before peak-at-tile-end=$peak after=${sample()} elapsed-ms=${SystemClock.elapsedRealtime() - started}",
             )
             viewerInferenceLock.withLock {
-                releaseSmartLensInference()
-                assertTrue(model.verifies(prepareSmartLensModel(context, model)))
-                assertTrue(File(context.cacheDir, "smart-lens-models").listFiles().orEmpty().none { it.extension == "pending" })
+                releaseQualityEnhancementInference()
+                assertTrue(model.verifies(prepareQualityEnhancementModel(context, model)))
+                assertTrue(File(context.cacheDir, "quality-enhancement-models").listFiles().orEmpty().none { it.extension == "pending" })
             }
         } finally {
             frame.recycle()
@@ -135,18 +135,18 @@ class SmartLensPipelineTest {
 
     @Test
     fun sameSizeCorruptionIsReplacedAndOldVersionIsRemoved() = runBlocking {
-        val model = requireNotNull(readSmartLensModel(context))
+        val model = requireNotNull(readQualityEnhancementModel(context))
         viewerInferenceLock.withLock {
-            releaseSmartLensInference()
-            val cached = prepareSmartLensModel(context, model)
-            val stale = File(cached.parentFile, "smart-lens-fast-stale.onnx").apply { writeText("stale") }
+            releaseQualityEnhancementInference()
+            val cached = prepareQualityEnhancementModel(context, model)
+            val stale = File(cached.parentFile, "quality-enhancement-fast-stale.onnx").apply { writeText("stale") }
             java.io.RandomAccessFile(cached, "rw").use { stream ->
                 val value = stream.readUnsignedByte()
                 stream.seek(0)
                 stream.writeByte(value xor 0xff)
             }
             assertFalse(model.verifies(cached))
-            assertEquals(cached, prepareSmartLensModel(context, model))
+            assertEquals(cached, prepareQualityEnhancementModel(context, model))
             assertTrue(model.verifies(cached))
             assertFalse(stale.exists())
         }
@@ -154,20 +154,20 @@ class SmartLensPipelineTest {
 
     @Test
     fun fastModelBlendsTilesAndCoversAllImageEdges() = runBlocking {
-        val model = requireNotNull(readSmartLensModel(context))
+        val model = requireNotNull(readQualityEnhancementModel(context))
         val frame = Bitmap.createBitmap(156, 156, Bitmap.Config.ARGB_8888)
         try {
             frame.eraseColor(Color.rgb(160, 90, 40))
-            var progress: SmartLensStatus.Running? = null
+            var progress: QualityEnhancementStatus.Running? = null
             var published: Bitmap? = null
             val screen = frame.width.toFloat()
-            runSmartLens(
+            runQualityEnhancement(
                 context, model, Size(screen, screen),
-                openSource = { SmartLensFrame(frame) },
-                progress = { if (it is SmartLensStatus.Running) progress = it },
+                openSource = { QualityEnhancementFrame(frame) },
+                progress = { if (it is QualityEnhancementStatus.Running) progress = it },
                 publish = { published = it.bitmap; true },
             )
-            assertEquals(SmartLensStatus.Running(4, 4), progress)
+            assertEquals(QualityEnhancementStatus.Running(4, 4), progress)
             assertNotNull(published)
             val result = requireNotNull(published)
             try {

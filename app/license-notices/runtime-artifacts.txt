@@ -74,7 +74,8 @@ androidx.window:window:1.5.0 5de2d48aa578402f46deb5294a955cee62f0c7d8c1840ef626f
 com.google.guava:failureaccess:1.0.2 8a8f81cf9b359e3f6dfa691a1e776985c061ef2f223c9b2c80753e1b458e8064
 com.google.guava:guava:33.3.1-android 2c3e41d1b380f2044d257947a3aa82dabf3ae4b978622745254aa18b6cf89ab0
 com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava b372a037d4230aa57fbeffdef30fd6123f9c0c2db85d0aced00c91b974f33f99
-com.microsoft.onnxruntime:onnxruntime-android:1.22.0 04a4617a9c797cf49225595e45b5546081cb34c86ac817581141577d3b7dbfe2
+com.microsoft.onnxruntime:onnxruntime-android-qnn:1.29.0 cc4cfd72a47703aee65d8e6ce7448fa7488e3fff6556f9d6d354ec1687347cfd
+com.qualcomm.qti:qnn-runtime:2.42.0 ecb69bd6a7b1be4717ef10805199fb49ec6b60ca3f481d3068ed9605fba91d5b
 org.jetbrains.kotlin:kotlin-stdlib:2.2.10 9c67cc79efd6b9215b49d2a4308f5f3433537376c7c88e89bdd6729bd096e61a
 org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0 bd783acd2f9738845d58380f46f45b5cde95d0cb03027d56725338b26bfc4d72
 org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.9.0 ad89c2892235e670f222d819cb3d81188143cb19a05b59df9889ae4269f5c70a
