@@ -1,4 +1,4 @@
-# Veyra View (v1.0.8)
+# Veyra View (v1.0.9)
 
 <p align="left">
   <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp" width="96" height="96" alt="Veyra View 앱 아이콘" />
@@ -8,9 +8,9 @@
 
 ## APK 설치
 
-[**Veyra View v1.0.8 Release APK 바로 받기**](https://github.com/cjftya/veyra_view/releases/download/v1.0.8/Veyra_View_v1.0.8_Release.apk)
+[**Veyra View v1.0.9 Release APK 바로 받기**](https://github.com/cjftya/veyra_view/releases/download/v1.0.9/Veyra_View_v1.0.9_Release.apk)
 
-Adaptive 3D LUT와 QuickSRNet Fast가 내장된 정식 서명 Release 빌드예요. 이전 Veyra View APK와 서명이 달라 새로 설치해야 해요.
+Adaptive 3D LUT와 QuickSRNet Fast가 내장된 ARM64용 정식 서명 Release 빌드예요. v1.0.8과 같은 키로 서명되어 덮어 설치할 수 있어요.
 
 APK를 직접 만들려면 [빌드 및 실행](#빌드-및-실행)을 참고하세요.
 
