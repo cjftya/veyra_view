@@ -1,4 +1,4 @@
-# Veyra View (v1.0.9)
+# Veyra View (v1.0.10)
 
 <p align="left">
   <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp" width="96" height="96" alt="Veyra View 앱 아이콘" />
@@ -8,18 +8,18 @@
 
 ## APK 설치
 
-[**Veyra View v1.0.9 Release APK 바로 받기**](https://github.com/cjftya/veyra_view/releases/download/v1.0.9/Veyra_View_v1.0.9_Release.apk)
+[**Veyra View v1.0.10 Release APK 바로 받기**](https://github.com/cjftya/veyra_view/releases/download/v1.0.10/Veyra_View_v1.0.10_Release.apk)
 
-현재 다운로드 링크는 기존 v1.0.9 ARM64용 정식 서명 Release 빌드예요. 아래 소스의 변경 사항(화질 보정 제거 및 뷰어 복귀 개선)은 다음 빌드부터 적용돼요. v1.0.8과 같은 키로 서명되어 덮어 설치할 수 있어요.
+ARM64용 정식 서명 Release 빌드예요. 기존 v1.0.9와 동일한 서명 키를 사용해 덮어 설치할 수 있어요.
 
 APK를 직접 만들려면 [빌드 및 실행](#빌드-및-실행)을 참고하세요.
 
-## 최신 소스 변경 사항 (main)
+## v1.0.10 변경 사항
 
 - QuickSRNet Fast 기반 화질 개선 기능과 전용 모델·추론 코드를 제거했어요.
 - 기존 수동 화면 보정과 자동 보정 알고리즘 5종은 유지해요.
 - 뷰어를 닫을 때 마지막으로 본 썸네일에 맞춰 앨범 스크롤 위치와 복귀 트랜지션을 조정해요. 최초 항목으로 복귀하면 기존 위치를 유지해요.
-- 위 변경은 소스에 반영됐으며, 신규 APK 빌드 및 실제 기기 검증은 아직 완료되지 않았어요.
+- 릴리즈 빌드, 단위 테스트 61개 및 APK 서명 검증을 완료했어요. 실제 기기에서의 UI 동작 검증은 아직 진행하지 않았어요.
 
 ## 주요 기능
 
