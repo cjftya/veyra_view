@@ -8,8 +8,6 @@ plugins {
 
 apply(from = rootProject.file("gradle/license-notices.gradle"))
 
-val qualityEnhancementQnnProbe = providers.gradleProperty("qualityEnhancementQnnProbe").map(String::toBoolean).orElse(false)
-
 androidComponents.onVariants { variant ->
     val configureLicenseNotices = extra["configureLicenseNotices"] as Closure<*>
     if (variant.name == "release") {
@@ -36,21 +34,12 @@ android {
         versionCode = 3
         versionName = "1.0.9"
 
-        buildConfigField("boolean", "QUALITY_ENHANCEMENT_QNN_ENABLED", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
-        debug {
-            if (qualityEnhancementQnnProbe.get()) {
-                applicationIdSuffix = ".qnnprobe"
-                ndk.abiFilters.add("arm64-v8a")
-                buildConfigField("boolean", "QUALITY_ENHANCEMENT_QNN_ENABLED", "true")
-            }
-        }
         release {
             ndk.abiFilters.add("arm64-v8a")
-            buildConfigField("boolean", "QUALITY_ENHANCEMENT_QNN_ENABLED", "true")
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
@@ -58,9 +47,6 @@ android {
         }
     }
     sourceSets.named("release") { manifest.srcFile("src/qnn/AndroidManifest.xml") }
-    if (qualityEnhancementQnnProbe.get()) {
-        sourceSets.named("debug") { manifest.srcFile("src/qnn/AndroidManifest.xml") }
-    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
@@ -81,11 +67,7 @@ dependencies {
     val standardOrt = "com.microsoft.onnxruntime:onnxruntime-android:1.22.0"
     val qnnOrt = "com.microsoft.onnxruntime:onnxruntime-android-qnn:1.29.0"
     releaseImplementation(qnnOrt)
-    if (qualityEnhancementQnnProbe.get()) {
-        debugImplementation(qnnOrt)
-    } else {
-        debugImplementation(standardOrt)
-    }
+    debugImplementation(standardOrt)
     implementation(libs.androidx.exifinterface)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)

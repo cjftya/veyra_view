@@ -59,6 +59,7 @@ internal fun AlbumScreen(
     var albumUri by rememberSaveable(folder.id) { mutableStateOf<String?>(null) }
     var viewerRank by rememberSaveable(folder.id) { mutableIntStateOf(-1) }
     var viewerUri by rememberSaveable(folder.id) { mutableStateOf<String?>(null) }
+    var openingUri by remember(folder.id) { mutableStateOf<String?>(null) }
     var viewerPreview by remember(folder.id) { mutableStateOf<Bitmap?>(null) }
     var viewerSourceBounds by remember(folder.id) { mutableStateOf<ViewerEntryBounds?>(null) }
     var viewerEntrySourceHidden by remember(folder.id) { mutableStateOf(false) }
@@ -68,6 +69,7 @@ internal fun AlbumScreen(
     val closeViewer = {
         viewerRank = -1
         viewerUri = null
+        openingUri = null
         viewerPreview = null
         viewerSourceBounds = null
         viewerEntrySourceHidden = false
@@ -82,6 +84,7 @@ internal fun AlbumScreen(
         if (previousLoadKey != loadKey) {
             if (returnRank != null || returnTarget != null) closeViewer()
             else {
+                openingUri = null
                 viewerPreview = null
                 viewerSourceBounds = null
                 viewerEntrySourceHidden = false
@@ -141,13 +144,19 @@ internal fun AlbumScreen(
                         viewerPreview = thumbnail
                         viewerSourceBounds = sourceBounds
                         viewerUri = item.cover.uri.toString()
+                        openingUri = viewerUri
                         viewerRank = rank
                     },
                     returnRank = returnRank,
                     returnUri = returnUri,
-                    openingUri = viewerUri,
+                    openingUri = openingUri,
                     hideOpeningCard = viewerEntrySourceHidden,
-                    onReturnPositioned = { returnTarget = ViewerReturnTarget(it) },
+                    onReturnPositioned = {
+                        if (returnTarget == null) {
+                            returnTarget = ViewerReturnTarget(it)
+                            returnRank = null
+                        }
+                    },
                     onBack = onBack,
                 )
                 if (viewerOpen) {
@@ -166,12 +175,8 @@ internal fun AlbumScreen(
                         onEntrySourceHiddenChange = { viewerEntrySourceHidden = it },
                         returnTarget = returnTarget,
                         onBack = { rank, uri ->
-                            if (uri == null) {
-                                returnTarget = ViewerReturnTarget(bounds = null)
-                            } else {
-                                returnRank = rank
-                                returnUri = uri
-                            }
+                            returnUri = uri
+                            returnRank = rank
                         },
                         onClosed = closeViewer,
                     )

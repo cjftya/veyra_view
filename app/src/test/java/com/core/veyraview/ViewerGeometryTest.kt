@@ -9,6 +9,7 @@ import com.core.veyraview.ui.viewer.ViewerEntryBounds
 import com.core.veyraview.ui.viewer.ViewerTransform
 import com.core.veyraview.ui.viewer.viewerDecodeSize
 import com.core.veyraview.ui.viewer.viewerEntryFrame
+import com.core.veyraview.ui.viewer.viewerReturnClip
 import com.core.veyraview.ui.viewer.viewerThumbnailTransform
 import com.core.veyraview.ui.viewer.viewerFit
 import com.core.veyraview.ui.viewer.viewerSwipeScale
@@ -52,9 +53,17 @@ class ViewerGeometryTest {
         val source = Rect(290f, 40f, 390f, 120f)
         val entry = viewerThumbnailTransform(source, viewport, Size(400f, 200f))
 
-        assertEquals(0.25f, entry.scale)
+        assertEquals(0.4f, entry.scale)
         assertEquals(Offset(140f, -70f), entry.offset)
         assertEquals(ViewerTransform(), entry.interpolate(ViewerTransform(), 1f))
+    }
+
+    @Test
+    fun returnClipReachesVisibleThumbnailEvenWhenCardIsPartiallyOffscreen() {
+        val target = Rect(0f, 40f, 70f, 140f)
+        assertEquals(Rect(0f, 0f, viewport.width, viewport.height), viewerReturnClip(target, viewport, 0f))
+        assertEquals(target, viewerReturnClip(target, viewport, 1f))
+        assertEquals(Rect(0f, 20f, 235f, 220f), viewerReturnClip(target, viewport, 0.5f))
     }
 
     @Test

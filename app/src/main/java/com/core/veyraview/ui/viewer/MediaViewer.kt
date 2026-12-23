@@ -76,6 +76,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -129,6 +130,7 @@ import com.core.veyraview.ui.rememberMediaThumbnail
 import com.core.veyraview.ui.theme.GalleryBackground
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -136,7 +138,7 @@ import kotlinx.coroutines.withContext
 
 private val DefaultViewerTransform = ViewerTransform()
 
-internal data class ViewerReturnTarget(val bounds: Rect?)
+internal data class ViewerReturnTarget(val bounds: ViewerEntryBounds?)
 
 private class ViewerGesture {
     var transform by mutableStateOf(DefaultViewerTransform)
@@ -219,7 +221,6 @@ internal fun MediaViewer(
             closingUri = uri
             closingRank = rank
             gesture.cancelZoom()
-            onBack(rank, uri)
         }
     }
     BackHandler(onBack = close)
@@ -236,14 +237,25 @@ internal fun MediaViewer(
     val latestSettleInfo by rememberUpdatedState<(Boolean) -> Unit> { settleInfo(it) }
     val currentMedia by remember(pager) { derivedStateOf { latestItemAt(pager.settledPage) } }
 
+    val latestBack by rememberUpdatedState(onBack)
+    LaunchedEffect(closingRank, entering) {
+        val rank = closingRank ?: return@LaunchedEffect
+        if (entering) return@LaunchedEffect
+        pager.scrollToPage(rank)
+        // A quickly swiped-to page may still be loading from the album window.
+        val uri = kotlinx.coroutines.withTimeoutOrNull(1_200L) {
+            snapshotFlow { latestItemAt(rank)?.cover?.uri?.toString() }
+                .first { it != null }
+        }
+        closingUri = uri
+        latestBack(rank, uri)
+    }
     val exit = remember { Animatable(0f) }
     val onExitFinished by rememberUpdatedState(onClosed)
     LaunchedEffect(returnTarget, entering) {
         if (returnTarget != null && !entering) {
-            val destinationPage = closingRank
-            if (destinationPage != null && (pager.isScrollInProgress || pager.settledPage != destinationPage)) {
-                pager.scrollToPage(destinationPage)
-            }
+            // The pager has settled and the album has measured its target.
+            withFrameNanos { }
             exit.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
             onExitFinished()
         }
@@ -333,7 +345,7 @@ internal fun MediaViewer(
                 }
             }
             if (item == null) {
-                Box(pageModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(pageModifier.fillMaxSize().graphicsLayer { alpha = 1f - exit.value }, contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = Color.White)
                 }
             } else key(item.cover.uri) {
@@ -347,8 +359,8 @@ internal fun MediaViewer(
                     canTransform = active && !infoEngaged && !entering && !closing && !pager.isScrollInProgress,
                     gesture = gesture,
                     entering = entering,
-                    exitBounds = if (closing && item.cover.uri.toString() == closingUri) {
-                        rootOrigin?.let { returnTarget?.bounds?.translate(-it) }
+                    exitBounds = if (closing && page == closingRank && (closingUri == null || item.cover.uri.toString() == closingUri)) {
+                        rootOrigin?.let { returnTarget?.bounds?.relativeTo(it) }
                     } else null,
                     exitProgress = { exit.value },
                     swipeScale = {
@@ -425,7 +437,7 @@ private fun ViewerPage(
     canTransform: Boolean,
     gesture: ViewerGesture,
     entering: Boolean,
-    exitBounds: Rect?,
+    exitBounds: ViewerEntryBounds?,
     exitProgress: () -> Float,
     swipeScale: () -> Float,
     showOverlays: Boolean,
@@ -552,21 +564,7 @@ private fun ViewerPage(
         } else null
         var compareOriginal by remember(item.cover, adjustmentOpen) { mutableStateOf(false) }
         val motionFit = viewerFit(fitted, motionVideo?.aspectRatio ?: aspect)
-        val noise = if (Build.VERSION.SDK_INT >= 33 && active && adjustmentAvailable) {
-            rememberNoiseReduction(
-                item, viewedVideo, photo,
-                photoSupported = sdr && originalVisible,
-                animation = animation,
-                animationPaused = animationPaused,
-                fit = if (motionVideo != null) motionFit else fitted,
-            )
-        } else null
-        val noiseControl = noise?.control
-        val noiseBitmap = noiseControl?.result?.bitmap
-        val noiseRenderer = if (Build.VERSION.SDK_INT >= 33 && noiseBitmap != null) {
-            remember(noiseBitmap) { NoiseReductionRenderer(noiseBitmap) }
-        } else null
-        val useDirectBitmap = directBitmap != null && (noiseRenderer == null || motionVideo != null)
+        val useDirectBitmap = directBitmap != null
         val baseEffect = if (adjustment != null && !useDirectBitmap) {
             key(item.cover.uri) {
                 rememberViewerAdjustmentEffect(
@@ -589,7 +587,7 @@ private fun ViewerPage(
         val currentFit by rememberUpdatedState(fitted)
         val scope = rememberCoroutineScope()
         val exitTransform = remember(exitBounds, viewport, fitted) {
-            exitBounds?.let { viewerThumbnailTransform(it, viewport, fitted) }
+            exitBounds?.let { viewerThumbnailTransform(it.card, viewport, fitted) }
         }
 
         LaunchedEffect(active, fitted, viewport) {
@@ -601,6 +599,15 @@ private fun ViewerPage(
         Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier.fillMaxSize()
+                    .drawWithContent {
+                        val target = exitBounds?.visible
+                        if (target == null) {
+                            drawContent()
+                        } else {
+                            val clip = viewerReturnClip(target, size, exitProgress())
+                            clipRect(clip.left, clip.top, clip.right, clip.bottom) { this@drawWithContent.drawContent() }
+                        }
+                    }
                     .pointerInput(canTransform, gesture) {
                         if (!canTransform) return@pointerInput
                         detectTapGestures(
@@ -672,9 +679,7 @@ private fun ViewerPage(
                     with(density) { Modifier.size(fitted.width.toDp(), fitted.height.toDp()) }
                         .graphicsLayer {
                             val colorEffect = baseEffect.takeUnless { compare || motionVideo?.rendered == true }
-                            renderEffect = if (Build.VERSION.SDK_INT >= 33 && noiseRenderer != null && !compare && motionVideo == null) {
-                                noiseRenderer.effect(size.width.roundToInt(), size.height.roundToInt(), colorEffect)
-                            } else colorEffect
+                            renderEffect = colorEffect
                             if (useDirectBitmap && renderEffect == null) {
                                 // There is a single bitmap draw, so fading needs no intermediate layer.
                                 compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -715,12 +720,7 @@ private fun ViewerPage(
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(
-                                with(density) { Modifier.size(motionFit.width.toDp(), motionFit.height.toDp()) }
-                                    .graphicsLayer {
-                                        renderEffect = if (Build.VERSION.SDK_INT >= 33 && noiseRenderer != null && !compare) {
-                                            noiseRenderer.effect(size.width.roundToInt(), size.height.roundToInt(), null)
-                                        } else null
-                                    },
+                                with(density) { Modifier.size(motionFit.width.toDp(), motionFit.height.toDp()) },
                             ) {
                                 ViewerVideoSurface(motionVideo) { 1f }
                             }
@@ -783,7 +783,7 @@ private fun ViewerPage(
             ) {
                 ViewerAdjustmentPanel(
                     adjustments, automaticResult, item.cover.isVideo, compatibleColor,
-                    noise, onCloseAdjustment, onAdjustmentDrag, { compareOriginal = it },
+                    onCloseAdjustment, onAdjustmentDrag, { compareOriginal = it },
                 )
             }
         }

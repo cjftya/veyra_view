@@ -1,5 +1,7 @@
 # 제3자 라이선스 배포 검토
 
+> 현재 소스에서는 QuickSRNet 화질 보정 모델과 해당 고지를 제거했어요. 아래 QuickSRNet 관련 내용은 기존 v1.0.9 배포본의 기록이며, 남아 있는 Adaptive 3D LUT와 ONNX Runtime 배포 고지는 계속 적용돼요.
+
 2026-12-05 기준 로컬과 원격 `main`의 시작 커밋은 `0a10407ea54b9b7b637b251ca8180b828c3d3c2e`입니다. 검토 대상은 `app`의 Android 릴리즈입니다.
 
 ## v1.0.9 Release 구성
