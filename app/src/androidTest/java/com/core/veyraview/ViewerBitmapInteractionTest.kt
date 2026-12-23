@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Gainmap
 import android.net.Uri
-import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,13 +22,11 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -37,7 +34,6 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
-import androidx.test.platform.app.InstrumentationRegistry
 import com.core.veyraview.data.AlbumMedia
 import com.core.veyraview.data.FolderCover
 import com.core.veyraview.data.MediaRecency
@@ -46,13 +42,11 @@ import com.core.veyraview.ui.viewer.MediaViewer
 import com.core.veyraview.ui.viewer.ViewerAdjustmentPanel
 import com.core.veyraview.ui.viewer.ViewerAdjustmentState
 import com.core.veyraview.ui.viewer.ViewerEntryBounds
-import com.core.veyraview.ui.viewer.readQualityEnhancementModel
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -105,12 +99,43 @@ class ViewerBitmapInteractionTest {
     }
 
     @Test
+    fun backAfterSwipeWaitsForTheNewPageIdentity() {
+        val first = writePhoto(50)
+        val second = writePhoto(140)
+        try {
+            val items = listOf(first, second).mapIndexed { index, file ->
+                AlbumMedia(FolderCover(Uri.fromFile(file), false, MediaRecency(0, 0, index.toLong())), file.name)
+            }
+            val secondLoaded = mutableStateOf(false)
+            var returned: Pair<Int, String?>? = null
+            compose.setContent {
+                MediaViewer(
+                    2, { rank -> items[rank].takeIf { rank == 0 || secondLoaded.value } },
+                    0, null, null, { _, _, _ -> }, {}, null,
+                    { rank, uri -> returned = rank to uri }, {},
+                )
+            }
+            compose.waitUntilExactlyOneExists(hasContentDescription(items[0].name), 10_000)
+            compose.onRoot().performTouchInput { swipeLeft() }
+            compose.runOnIdle {
+                compose.activity.onBackPressedDispatcher.onBackPressed()
+                secondLoaded.value = true
+            }
+            compose.waitUntil(5_000) { returned != null }
+            compose.runOnIdle { assertEquals(1 to items[1].cover.uri.toString(), returned) }
+        } finally {
+            first.delete()
+            second.delete()
+        }
+    }
+
+    @Test
     fun autoAnalysisStatusKeepsAdjustmentControlsInPlace() {
         val state = ViewerAdjustmentState()
         val result = mutableStateOf<Result<EnhancementResult>?>(null)
         compose.setContent {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                ViewerAdjustmentPanel(state, result.value, false, true, null, {}, {}, {})
+                ViewerAdjustmentPanel(state, result.value, false, true, {}, {}, {})
             }
         }
         val slider = description(R.string.viewer_adjust_brightness)
@@ -215,11 +240,6 @@ class ViewerBitmapInteractionTest {
             compose.setContent { MediaViewer(1, { item.takeIf { _ -> it == 0 } }, 0, null, null, { _, _, _ -> }, {}, null, { _, _ -> }, {}) }
             compose.waitUntilExactlyOneExists(hasContentDescription(item.name), 10000)
             compose.runOnIdle { assertEquals(ActivityInfo.COLOR_MODE_HDR, compose.activity.window.colorMode) }
-            if (readQualityEnhancementModel(compose.activity) != null) {
-                openPhotoEnhancement()
-                text(R.string.viewer_sr_media_unsupported).assertExists()
-                compose.runOnIdle { assertEquals(ActivityInfo.COLOR_MODE_HDR, compose.activity.window.colorMode) }
-            }
         } finally {
             photo.recycle()
             gain.recycle()
@@ -262,203 +282,11 @@ class ViewerBitmapInteractionTest {
         }
     }
 
-    @Test
-    fun translucentPngCanUseFast() {
-        assumeTrue(readQualityEnhancementModel(compose.activity) != null)
-        val file = File.createTempFile("viewer-lens-alpha-", ".png", compose.activity.cacheDir)
-        val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
-        try {
-            bitmap.eraseColor(Color.TRANSPARENT)
-            for (y in 16 until 80) for (x in 16 until 80) {
-                bitmap.setPixel(x, y, Color.argb(128, if (x < 48) 180 else 80, 100, 90))
-            }
-            file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-            showStill(file, "image/png")
-            openPhotoEnhancement()
-            startNoise()
-            waitForNoiseResult()
-        } finally {
-            bitmap.recycle()
-            file.delete()
-        }
-    }
-
-    @Test
-    fun heicStillCanUseFast() {
-        assumeTrue(readQualityEnhancementModel(compose.activity) != null)
-        val file = File.createTempFile("viewer-lens-", ".heic", compose.activity.cacheDir)
-        try {
-            InstrumentationRegistry.getInstrumentation().context.assets.open("quality-enhancement-still.heic").use { source ->
-                file.outputStream().use { source.copyTo(it) }
-            }
-            showStill(file, "image/heic")
-            openPhotoEnhancement()
-            startNoise()
-            waitForNoiseResult()
-        } finally {
-            file.delete()
-        }
-    }
-
-    @Test
-    fun animatedGifRequiresPauseAndClearsOnResume() {
-        assumeTrue(readQualityEnhancementModel(compose.activity) != null)
-        val file = File.createTempFile("viewer-lens-animation-", ".gif", compose.activity.cacheDir)
-        try {
-            InstrumentationRegistry.getInstrumentation().context.assets.open("quality-enhancement-animation.gif").use { source ->
-                file.outputStream().use { source.copyTo(it) }
-            }
-            showStill(file, "image/gif", waitForName = false)
-            compose.onRoot().performTouchInput { click() }
-            compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_pause)), 20_000)
-            openPhotoEnhancement(showControls = false)
-            text(R.string.viewer_sr_pause).assertExists()
-            description(R.string.viewer_adjust_close).performClick()
-            description(R.string.viewer_pause).performClick()
-            description(R.string.viewer_adjust).performClick()
-            selectNoise()
-            activatePausedFrame()
-            waitForNoiseResult()
-            description(R.string.viewer_adjust_close).performClick()
-            description(R.string.viewer_play).performClick()
-            description(R.string.viewer_noise_reduction).assertDoesNotExist()
-        } finally {
-            file.delete()
-        }
-    }
-
-    @Test
-    fun embeddedMotionVideoRequiresPauseAndClearsOnResume() {
-        assumeTrue(readQualityEnhancementModel(compose.activity) != null)
-        val file = File.createTempFile("viewer-lens-motion-", ".jpg", compose.activity.cacheDir)
-        try {
-            InstrumentationRegistry.getInstrumentation().context.assets.open("quality-enhancement-motion-photo.jpg").use { source ->
-                file.outputStream().use { source.copyTo(it) }
-            }
-            showStill(file, "image/jpeg")
-            compose.onRoot().performTouchInput { click() }
-            compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_motion_play)), 20_000)
-            description(R.string.viewer_motion_play).performClick()
-            compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_pause)), 20_000)
-            SystemClock.sleep(700)
-            description(R.string.viewer_pause).performClick()
-            description(R.string.viewer_adjust).performClick()
-            selectNoise()
-            activatePausedFrame()
-            waitForNoiseResult()
-            description(R.string.viewer_adjust_close).performClick()
-            description(R.string.viewer_play).performClick()
-            description(R.string.viewer_noise_reduction).assertDoesNotExist()
-        } finally {
-            file.delete()
-        }
-    }
-
     private fun showStill(file: File, mime: String, waitForName: Boolean = true) {
         val cover = FolderCover(Uri.fromFile(file), false, MediaRecency(0, 0, 0))
         val item = AlbumMedia(cover, file.name, mimeType = mime)
         compose.setContent { MediaViewer(1, { item.takeIf { _ -> it == 0 } }, 0, null, null, { _, _, _ -> }, {}, null, { _, _ -> }, {}) }
         if (waitForName) compose.waitUntilExactlyOneExists(hasContentDescription(item.name), 20_000)
-    }
-
-    private fun openPhotoEnhancement(showControls: Boolean = true) {
-        if (showControls) compose.onRoot().performTouchInput { click() }
-        compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_adjust)), 15_000)
-        description(R.string.viewer_adjust).performClick()
-        selectNoise()
-    }
-
-    @Test
-    fun qualityEnhancementRequiresStartAndResetClearsResult() {
-        assumeTrue(readQualityEnhancementModel(compose.activity) != null)
-        val file = writePhoto(128)
-        try {
-            showStill(file, "image/png")
-            openPhotoEnhancement()
-            text(R.string.viewer_sr_start).assertExists()
-            text(R.string.viewer_noise_applied).assertDoesNotExist()
-            startNoise()
-            waitForNoiseResult()
-            text(R.string.viewer_sr_restart).assertExists()
-            text(R.string.viewer_adjust_reset).performClick()
-            text(R.string.viewer_noise_applied).assertDoesNotExist()
-            text(R.string.viewer_sr_start).assertExists()
-        } finally {
-            file.delete()
-        }
-    }
-
-    @Test
-    fun videoNoiseRequiresPauseAndClearsOnResume() {
-        checkVideoLens("quality-enhancement-test-pattern.mp4", false)
-    }
-
-    @Test
-    fun hlgVideoKeepsHdrDisplayAndShowsNoiseUnavailable() {
-        checkVideoLens("quality-enhancement-hlg.mp4", true)
-    }
-
-    private fun checkVideoLens(asset: String, hdr: Boolean) {
-        assumeTrue(readQualityEnhancementModel(compose.activity) != null)
-        val file = File.createTempFile("viewer-lens-video-", ".mp4", compose.activity.cacheDir)
-        try {
-            InstrumentationRegistry.getInstrumentation().context.assets.open(asset).use { source ->
-                file.outputStream().use { source.copyTo(it) }
-            }
-            val cover = FolderCover(Uri.fromFile(file), true, MediaRecency(0, 0, 0))
-            val item = AlbumMedia(cover, file.name, 160f / 96f, "video/mp4")
-            compose.setContent { MediaViewer(1, { item.takeIf { _ -> it == 0 } }, 0, null, null, { _, _, _ -> }, {}, null, { _, _ -> }, {}) }
-            compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_play)), 20_000)
-            description(R.string.viewer_play).performClick()
-            compose.waitUntilExactlyOneExists(hasContentDescription(compose.activity.getString(R.string.viewer_pause)), 20_000)
-            SystemClock.sleep(700)
-            if (!hdr) {
-                description(R.string.viewer_adjust).performClick()
-                selectNoise()
-                text(R.string.viewer_sr_pause).assertExists()
-                description(R.string.viewer_adjust_close).performClick()
-            }
-            description(R.string.viewer_pause).performClick()
-            description(R.string.viewer_adjust).performClick()
-            selectNoise()
-            if (hdr) text(R.string.viewer_sr_media_unsupported).assertExists()
-            else {
-                activatePausedFrame()
-                waitForNoiseResult()
-            }
-            if (hdr) compose.runOnIdle { assertEquals(ActivityInfo.COLOR_MODE_HDR, compose.activity.window.colorMode) }
-            description(R.string.viewer_adjust_close).performClick()
-            description(R.string.viewer_play).performClick()
-            description(R.string.viewer_noise_reduction).assertDoesNotExist()
-        } finally {
-            file.delete()
-        }
-    }
-
-    private fun selectNoise() {
-        val chip = text(R.string.viewer_noise_reduction)
-        chip.performScrollTo().performClick()
-    }
-
-    private fun activatePausedFrame() {
-        compose.waitUntilDoesNotExist(
-            androidx.compose.ui.test.hasText(compose.activity.getString(R.string.viewer_sr_pause)),
-            20_000,
-        )
-        startNoise()
-    }
-
-    private fun startNoise() {
-        val ready = hasText(compose.activity.getString(R.string.viewer_sr_start)) and isEnabled()
-        compose.waitUntilExactlyOneExists(ready, 20_000)
-        compose.onNode(ready).performClick()
-    }
-
-    private fun waitForNoiseResult() {
-        compose.waitUntilExactlyOneExists(
-            androidx.compose.ui.test.hasText(compose.activity.getString(R.string.viewer_noise_applied)),
-            75_000,
-        )
     }
 
     private fun autoAnalyzing() = SemanticsMatcher("Auto analysis state") {

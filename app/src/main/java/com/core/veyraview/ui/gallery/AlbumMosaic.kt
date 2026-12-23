@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -92,7 +93,6 @@ import com.core.veyraview.ui.viewer.ViewerEntryBounds
 import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -129,7 +129,7 @@ internal fun AlbumMosaic(
     returnUri: String?,
     openingUri: String?,
     hideOpeningCard: Boolean,
-    onReturnPositioned: (Rect?) -> Unit,
+    onReturnPositioned: (ViewerEntryBounds?) -> Unit,
     onBack: () -> Unit,
 ) {
     val firstItem by remember(window) { derivedStateOf(structuralEqualityPolicy()) { window.item(0) } }
@@ -171,30 +171,50 @@ internal fun AlbumMosaic(
         val entryGroup = positions.groupFor(anchor)
         val maximumOffset = (groups[entryGroup].columnCount * pitchPx - 1).coerceAtLeast(0)
         val listState = key(rows) { rememberLazyListState(entryGroup, initialOffset.coerceIn(0, maximumOffset)) }
+        var rowBounds by remember(listState) { mutableStateOf<Rect?>(null) }
         val cardCoordinates = remember(listState) { mutableMapOf<String, LayoutCoordinates>() }
+        val readyThumbnails = remember(listState) { mutableSetOf<String>() }
+        fun targetBounds(uri: String): ViewerEntryBounds? {
+            val bounds = cardCoordinates[uri].entryBounds() ?: return null
+            val row = rowBounds ?: return null
+            val visible = bounds.visible.intersect(row)
+            return bounds.copy(visible = visible).takeUnless { visible.isEmpty }
+        }
         LaunchedEffect(returnRank, returnUri, listState, positions) {
-            val index = returnRank ?: return@LaunchedEffect
-            val uri = returnUri ?: return@LaunchedEffect
-
-            val originalBounds = cardCoordinates[uri].visibleBounds()
-            if (uri == openingUri && originalBounds != null) {
+            val index = returnRank?.coerceIn(0, mediaCount - 1) ?: return@LaunchedEffect
+            listState.stopScroll(MutatePriority.PreventUserInput)
+            window.request(index, direction = 0)
+            val originalBounds = returnUri?.let(::targetBounds)
+            // Only the actual entry card may retain the original scroll position.
+            if (returnUri != null && returnUri == openingUri && originalBounds != null) {
+                val first = groups.getOrNull(listState.firstVisibleItemIndex)?.startIndex ?: index
+                onAnchor(first, window.item(first)?.cover?.uri?.toString(), listState.firstVisibleItemScrollOffset)
                 onReturnPositioned(originalBounds)
                 return@LaunchedEffect
             }
-
             val (group, offset) = positions.startFor(index)
-            window.request(index, direction = 0)
             listState.scrollToItem(group, offset)
-            val first = groups[listState.firstVisibleItemIndex].startIndex
-            onAnchor(first, window.item(first)?.cover?.uri?.toString(), listState.firstVisibleItemScrollOffset)
-            withTimeoutOrNull(1_200L) { snapshotFlow { window.item(index) }.first { it != null } }
-            var bounds = cardCoordinates[uri].visibleBounds()
-            repeat(2) {
-                if (bounds == null) {
+            // Wait for the requested media AND its LazyRow card to be laid out.
+            // LayoutCoordinates are not snapshot state; poll at frame boundaries.
+            val bounds = withTimeoutOrNull(2_000L) {
+                var target: ViewerEntryBounds? = null
+                while (target == null) {
                     withFrameNanos { }
-                    bounds = cardCoordinates[uri].visibleBounds()
+                    val actualUri = window.item(index)?.cover?.uri?.toString()
+                    if (actualUri != null && (returnUri == null || returnUri == actualUri)) {
+                        target = targetBounds(actualUri)
+                    }
+                }
+                target
+            }
+            // The destination should contain its bitmap before the viewer fades away.
+            if (bounds != null) withTimeoutOrNull(600L) {
+                while (window.item(index)?.cover?.uri?.toString()?.let { it in readyThumbnails } != true) {
+                    withFrameNanos { }
                 }
             }
+            val first = groups.getOrNull(listState.firstVisibleItemIndex)?.startIndex ?: index
+            onAnchor(first, window.item(first)?.cover?.uri?.toString(), listState.firstVisibleItemScrollOffset)
             onReturnPositioned(bounds)
         }
         val visible by remember(listState, groups, pitchPx, gapPx, anchor) {
@@ -318,7 +338,7 @@ internal fun AlbumMosaic(
             ) {
                 LazyRow(
                     state = listState,
-                    modifier = Modifier.fillMaxWidth().height(gridHeight),
+                    modifier = Modifier.fillMaxWidth().height(gridHeight).onGloballyPositioned { rowBounds = it.boundsInRoot() },
                     contentPadding = PaddingValues(horizontal = AlbumSidePadding),
                     horizontalArrangement = Arrangement.spacedBy(gap),
                     userScrollEnabled = entered && active && closingViewport == null && !fastScrollTouching,
@@ -349,7 +369,10 @@ internal fun AlbumMosaic(
                                         Modifier.graphicsLayer { alpha = 0f }
                                     } else Modifier
                                     DisposableEffect(cardCoordinates, uri) {
-                                        onDispose { cardCoordinates.remove(uri) }
+                                        onDispose {
+                                            cardCoordinates.remove(uri)
+                                            readyThumbnails.remove(uri)
+                                        }
                                     }
                                     AlbumCard(
                                         media = item,
@@ -362,6 +385,9 @@ internal fun AlbumMosaic(
                                         photoLocationAllowed = photoLocationAllowed,
                                         modifier = card.then(visibility),
                                         onPositioned = { cardCoordinates[uri] = it },
+                                        onThumbnailReady = { ready ->
+                                            if (ready) readyThumbnails.add(uri) else readyThumbnails.remove(uri)
+                                        },
                                         onOpen = if (entered && active && closingViewport == null) {
                                             { thumbnail, bounds -> onOpenMedia(index, item, thumbnail, bounds) }
                                         } else null,
@@ -591,12 +617,14 @@ private fun AlbumCard(
     photoLocationAllowed: Boolean,
     modifier: Modifier,
     onPositioned: (LayoutCoordinates) -> Unit,
+    onThumbnailReady: (Boolean) -> Unit,
     onOpen: ((Bitmap?, ViewerEntryBounds?) -> Unit)?,
 ) {
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val decoded = rememberAlbumThumbnail(media.cover, size, if (fastScrolling) FastScrollThumbnailDelayMillis else 0L)
     RegisterGalleryThumbnail(ambient, rank, media.cover, decoded?.bitmap)
     val thumbnail = if (usePreviewFirst) preview ?: decoded?.bitmap else decoded?.bitmap ?: preview
+    SideEffect { onThumbnailReady(thumbnail != null) }
     val reveal = if (preview != null) {
         animateFloatAsState(
             targetValue = if (thumbnail !== preview) 1f else 0f,

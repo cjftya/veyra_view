@@ -64,9 +64,20 @@ private fun centeredRect(center: Offset, size: Size): Rect =
 
 internal fun viewerThumbnailTransform(source: Rect, viewport: Size, content: Size): ViewerTransform {
     if (content.isEmpty()) return ViewerTransform()
-    val scale = minOf(source.width / content.width, source.height / content.height, 0.9f)
+    val scale = maxOf(source.width / content.width, source.height / content.height)
     val offset = source.center - Offset(viewport.width / 2, viewport.height / 2)
     return ViewerTransform(scale, offset)
+}
+
+// Shrink the viewer's clip into the visible part of the album card.
+internal fun viewerReturnClip(target: Rect, viewport: Size, fraction: Float): Rect {
+    val t = fraction.coerceIn(0f, 1f)
+    return Rect(
+        target.left * t,
+        target.top * t,
+        viewport.width + (target.right - viewport.width) * t,
+        viewport.height + (target.bottom - viewport.height) * t,
+    )
 }
 
 internal fun viewerFit(viewport: Size, aspectRatio: Float): Size {

@@ -1,26 +1,6 @@
 {
   "entries": [
     {
-      "id": "quality-enhancement-fast",
-      "category": "AI_MODEL",
-      "displayName": "Image quality enhancement",
-      "upstreamName": "QuickSRNet Large 3x",
-      "revision": "1bd2bf5b17cdda9251437c444009b29e1a25054b",
-      "license": "BSD-3-Clause (BSD 3-Clause License)",
-      "sources": [
-        "https://github.com/quic/aimet-model-zoo/tree/1bd2bf5b17cdda9251437c444009b29e1a25054b/aimet_zoo_torch/quicksrnet",
-        "https://github.com/quic/aimet-model-zoo/releases/download/phase_2_january_artifacts/quicksrnet_large_3x_checkpoint_float32.pth.tar",
-        "https://aihub.qualcomm.com/models/quicksrnetlarge",
-        "https://github.com/qualcomm/ai-hub-models/blob/main/src/qai_hub_models/models/quicksrnetlarge/model.py"
-      ],
-      "documents": [
-        {"type": "LICENSE", "path": "quality_enhancement/fast.LICENSE"},
-        {"type": "NOTICE", "path": "quality_enhancement/fast.NOTICE"},
-        {"type": "THIRD_PARTY", "path": "quality_enhancement/fast.UPSTREAM-NOTICE.txt", "name": "AIMET Model Zoo"}
-      ],
-      "review": "VERIFIED: Qualcomm AI Hub identifies the 3x model as BSD-3-Clause and its loader uses the exact upstream FP32 release artifact. The ONNX distribution includes the BSD license and upstream notices."
-    },
-    {
       "id": "adaptive-lut",
       "category": "AI_MODEL",
       "displayName": "Automatic color adjustment",
@@ -82,9 +62,7 @@
   "emptyArtifacts": ["com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava"],
   "assetHashes": {
     "adaptive_lut/basis.rgbf32":"f2279e4b88cd9d5e50c2f72e37b99a7dad050ac5b32af8add5b0f933448594d7",
-    "adaptive_lut/classifier.onnx":"aebe714e4cee3e15f980fbbdfffb98c921b9cd0873ff16fd7a0f0f9b986efdec",
-    "quality_enhancement/fast.onnx":"a48aff00a278b166543e24aecd3f6a36910e0977d2f88c128dc85356b3c4c5af",
-    "quality_enhancement/fast.properties":"c313c200554b1033d1ec49e93feae272cb4ec3bf15abddcaf672d13673c22c6f"
+    "adaptive_lut/classifier.onnx":"aebe714e4cee3e15f980fbbdfffb98c921b9cd0873ff16fd7a0f0f9b986efdec"
   },
   "nativeLibraries": [
     "arm64-v8a/libQnnDsp.so",

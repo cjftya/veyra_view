@@ -27,21 +27,12 @@ private var model: AdaptiveLutModel? = null
 @RequiresApi(26)
 internal suspend fun adaptiveLut(context: Context, pixels: IntArray): Bitmap = viewerInferenceLock.withLock {
     currentCoroutineContext().ensureActive()
-    releaseQualityEnhancementInference()
     val engine = model ?: measureEnhancement("ai_init") {
         AdaptiveLutModel(context).also { model = it }
     }
     val weights = measureEnhancement("ai_inference") { engine.weights(pixels) }
     currentCoroutineContext().ensureActive()
     measureEnhancement("lut_build") { engine.atlas(weights) }
-}
-
-@RequiresApi(26)
-internal fun releaseAdaptiveLutSession() {
-    // The caller holds viewerInferenceLock for the life of its super-resolution session.
-    val previous = model
-    model = null
-    previous?.close()
 }
 
 // One lazily initialized process-wide session avoids repeated native allocation on media changes.

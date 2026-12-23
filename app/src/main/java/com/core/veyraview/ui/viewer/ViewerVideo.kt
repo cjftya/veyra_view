@@ -35,7 +35,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -74,21 +73,15 @@ import com.core.veyraview.ui.formatVideoTime
 import kotlin.math.roundToLong
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 
 internal data class VideoAnalysisPosition(val positionMs: Long = 0, val generation: Long = 0)
 
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class ViewerVideoState(
-    private val scope: CoroutineScope,
     private val lifecycle: Lifecycle?,
 ) {
     var player by mutableStateOf<ExoPlayer?>(null)
     var aspectRatio by mutableStateOf<Float?>(null)
-    var sourceFrameSize by mutableStateOf<android.util.Size?>(null)
     var rendered by mutableStateOf(false)
     var playing by mutableStateOf(false)
     var failed by mutableStateOf(false)
@@ -102,40 +95,14 @@ internal class ViewerVideoState(
     var durationMs by mutableLongStateOf(0L)
     var positionMs by mutableLongStateOf(0L)
     var seekable by mutableStateOf(false)
-    var scrubbing by mutableStateOf(false)
-    var invalidNoiseTimestamp by mutableStateOf<Long?>(null)
-        private set
-    var qualityEnhancementWork: Job? = null
-    private var pendingResume: Job? = null
-
-    fun invalidateQualityEnhancementFrame() {
-        qualityEnhancementWork?.cancel()
-    }
-
-    fun invalidateNoiseForSeek() {
-        invalidNoiseTimestamp = texture?.surfaceTexture?.timestamp
-        invalidateQualityEnhancementFrame()
-    }
-
     fun togglePlayback() {
         val player = player ?: return
         if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
             player.pause()
         } else {
-            if (pendingResume?.isActive == true) return
-            val work = qualityEnhancementWork
-            invalidateQualityEnhancementFrame()
-            fun resume() {
-                if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false) return
-                if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
-                player.play()
-            }
-            if (work == null || work.isCompleted) resume()
-            else pendingResume = scope.launch(Dispatchers.Main.immediate) {
-                // The native worker can take a moment to acknowledge cancellation.
-                work.join()
-                resume()
-            }
+            if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false) return
+            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
+            player.play()
         }
     }
 
@@ -170,8 +137,7 @@ internal class ViewerVideoState(
 internal fun rememberViewerVideo(uri: Uri, muted: Boolean, motion: MotionPhotoVideo? = null): ViewerVideoState {
     val context = LocalContext.current
     val lifecycle = LocalView.current.findViewTreeLifecycleOwner()?.lifecycle
-    val scope = rememberCoroutineScope()
-    val state = remember(uri, lifecycle, motion) { ViewerVideoState(scope, lifecycle) }
+    val state = remember(uri, lifecycle, motion) { ViewerVideoState(lifecycle) }
     val currentMuted by rememberUpdatedState(muted)
 
     DisposableEffect(state) {
@@ -186,7 +152,6 @@ internal fun rememberViewerVideo(uri: Uri, muted: Boolean, motion: MotionPhotoVi
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
-                    state.sourceFrameSize = android.util.Size(videoSize.width, videoSize.height)
                     state.aspectRatio = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
                 }
             }
@@ -210,7 +175,6 @@ internal fun rememberViewerVideo(uri: Uri, muted: Boolean, motion: MotionPhotoVi
                 reason: Int,
             ) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
-                    state.invalidateQualityEnhancementFrame()
                     state.analysisPosition = VideoAnalysisPosition(
                         newPosition.positionMs,
                         state.analysisPosition.generation + 1,
@@ -221,7 +185,6 @@ internal fun rememberViewerVideo(uri: Uri, muted: Boolean, motion: MotionPhotoVi
             override fun onEvents(player: Player, events: Player.Events) {
                 state.playing = player.playWhenReady && player.playbackState != Player.STATE_ENDED
                 if (motion != null && player.playbackState == Player.STATE_ENDED) state.finished = true
-                if (player.playWhenReady || player.playbackState != Player.STATE_READY) state.invalidateQualityEnhancementFrame()
                 state.advancing = player.isPlaying
                 state.ready = player.playbackState == Player.STATE_READY
                 state.durationMs = player.duration.coerceAtLeast(0L)
@@ -332,7 +295,6 @@ private fun VideoTransportBar(
         }
     }
 
-    DisposableEffect(video) { onDispose { video.scrubbing = false } }
     val canSeek = video.seekable && duration > 0L
     val elapsed = formatVideoTime(if (duration > 0L) position.coerceIn(0L, duration) else position)
     val total = if (duration > 0L) formatVideoTime(duration) else "–:––"
@@ -347,8 +309,6 @@ private fun VideoTransportBar(
             Slider(
                 value = fraction,
                 onValueChange = {
-                    video.scrubbing = true
-                    video.invalidateQualityEnhancementFrame()
                     scrubFraction = it
                 },
                 onValueChangeFinished = {
@@ -356,13 +316,11 @@ private fun VideoTransportBar(
                     if (requestedFraction != null && canSeek) {
                         val target = (requestedFraction.toDouble() * duration).roundToLong()
                         if (target != player.currentPosition) {
-                            video.invalidateNoiseForSeek()
                             player.seekTo(target)
                         }
                         video.positionMs = target
                     }
                     scrubFraction = null
-                    video.scrubbing = false
                 },
                 enabled = canSeek,
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = seekLabel },

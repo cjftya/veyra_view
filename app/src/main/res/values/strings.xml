@@ -65,22 +65,8 @@
     <string name="viewer_adjust_reset">Reset</string>
     <string name="viewer_adjust_sdr_only">Available for SDR sRGB media</string>
     <string name="viewer_adjust_image_only">Available for photos</string>
-    <string name="viewer_noise_applied">Image enhancement applied</string>
-    <string name="viewer_noise_reduction">Image Quality</string>
     <string name="viewer_adjust_on">On</string>
     <string name="viewer_adjust_off">Off</string>
     <string name="viewer_adjust_original">Original</string>
     <string name="viewer_adjust_original_hint">Preview the original briefly</string>
-    <string name="viewer_sr_start">Start</string>
-    <string name="viewer_sr_restart">Run again</string>
-    <string name="viewer_sr_cancel">Cancel</string>
-    <string name="viewer_sr_prepare">Preparing media</string>
-    <string name="viewer_sr_load">Loading model</string>
-    <string name="viewer_sr_tiles">Tiles %1$d / %2$d</string>
-    <string name="viewer_sr_compose">Blending enhancement</string>
-    <string name="viewer_sr_models_missing">AI models are unavailable in this build.</string>
-    <string name="viewer_sr_pause">Pause playback to process the current frame.</string>
-    <string name="viewer_sr_media_unsupported">AI enhancement is unavailable for this media.</string>
-    <string name="viewer_sr_failed">Could not process this image.</string>
-    <string name="viewer_sr_resources">AI stopped to limit memory or heat.</string>
 </resources>

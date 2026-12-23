@@ -111,15 +111,14 @@ internal fun ViewerAdjustButton(
 
 private enum class AdjustmentControl(
     @get:StringRes val label: Int,
-    val range: ClosedFloatingPointRange<Float>? = null,
+    val range: ClosedFloatingPointRange<Float>,
     val neutral: Float = 0f,
 ) {
     Brightness(R.string.viewer_adjust_brightness, -0.5f..0.5f, 0f),
     Contrast(R.string.viewer_adjust_contrast, 0.5f..2f, 1f),
     Gamma(R.string.viewer_adjust_gamma, 0.5f..2.5f, 1f),
     Shadows(R.string.viewer_adjust_shadows, -1f..1f, 0f),
-    Highlights(R.string.viewer_adjust_highlights, -1f..1f, 0f),
-    Noise(R.string.viewer_noise_reduction);
+    Highlights(R.string.viewer_adjust_highlights, -1f..1f, 0f);
 
     fun value(state: ViewerAdjustmentState): Float = when (this) {
         Brightness -> state.manual.brightness
@@ -127,7 +126,6 @@ private enum class AdjustmentControl(
         Gamma -> state.manual.gamma
         Shadows -> state.manual.shadows
         Highlights -> state.manual.highlights
-        Noise -> error("Image quality has no dial")
     }
 
     fun update(state: ViewerAdjustmentState, value: Float) {
@@ -138,7 +136,6 @@ private enum class AdjustmentControl(
             Gamma -> state.change(manual.copy(gamma = value))
             Shadows -> state.change(manual.copy(shadows = value))
             Highlights -> state.change(manual.copy(highlights = value))
-            Noise -> error("Image quality has no dial")
         }
     }
 }
@@ -149,7 +146,6 @@ internal fun ViewerAdjustmentPanel(
     automaticResult: Result<EnhancementResult>?,
     video: Boolean,
     compatibleColor: Boolean,
-    noise: NoiseReductionUi?,
     onClose: () -> Unit,
     onAdjusting: (Boolean) -> Unit,
     onCompare: (Boolean) -> Unit,
@@ -162,18 +158,6 @@ internal fun ViewerAdjustmentPanel(
         state.automatic && algorithmUnavailable != null -> algorithmUnavailable
         state.automatic && automaticResult?.isFailure == true -> R.string.viewer_adjust_auto_error
         else -> null
-    }
-    val noiseStatus = noise?.control?.status
-    val working = noiseStatus?.isWorking() == true
-    val noiseMessage = when (noiseStatus) {
-        QualityEnhancementStatus.Preparing -> stringResource(R.string.viewer_sr_prepare)
-        QualityEnhancementStatus.Loading -> stringResource(R.string.viewer_sr_load)
-        is QualityEnhancementStatus.Running -> stringResource(R.string.viewer_sr_tiles, noiseStatus.done, noiseStatus.total)
-        QualityEnhancementStatus.Compositing -> stringResource(R.string.viewer_sr_compose)
-        QualityEnhancementStatus.Completed -> stringResource(R.string.viewer_noise_applied)
-        QualityEnhancementStatus.Failed -> stringResource(R.string.viewer_sr_failed)
-        QualityEnhancementStatus.Constrained -> stringResource(R.string.viewer_sr_resources)
-        else -> noise?.unavailable?.let { stringResource(it) }
     }
     val latestAdjusting by rememberUpdatedState(onAdjusting)
     val latestCompare by rememberUpdatedState(onCompare)
@@ -221,30 +205,14 @@ internal fun ViewerAdjustmentPanel(
                     Modifier.fillMaxWidth().height(52.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val control = noise?.control
-                    if (selected == AdjustmentControl.Noise) {
-                        Box(Modifier.weight(1f)) {
-                            TextButton(
-                                onClick = { control?.start() },
-                                enabled = control != null && noise.unavailable == null && !working,
-                            ) {
-                                val label = if (control?.result != null) R.string.viewer_sr_restart else R.string.viewer_sr_start
-                                Text(stringResource(label), maxLines = 1)
-                            }
-                        }
-                    } else {
-                        AdjustmentDial(
-                            selected,
-                            selected.value(state),
-                            onChange = { selected.update(state, it) },
-                            onAdjusting = onAdjusting,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    TextButton(onClick = {
-                        state.reset()
-                        control?.reset()
-                    }) {
+                    AdjustmentDial(
+                        selected,
+                        selected.value(state),
+                        onChange = { selected.update(state, it) },
+                        onAdjusting = onAdjusting,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { state.reset() }) {
                         Text(stringResource(R.string.viewer_adjust_reset), color = PanelText, maxLines = 1)
                     }
                 }
@@ -255,7 +223,6 @@ internal fun ViewerAdjustmentPanel(
                     CompareControl(onCompare)
                     Text(
                         text = when {
-                            working || selected == AdjustmentControl.Noise -> noiseMessage.orEmpty()
                             autoMessage != null -> stringResource(autoMessage)
                             else -> ""
                         },
@@ -265,11 +232,6 @@ internal fun ViewerAdjustmentPanel(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (working) {
-                        TextButton(onClick = { noise?.control?.cancel() }) {
-                            Text(stringResource(R.string.viewer_sr_cancel), color = Accent)
-                        }
-                    }
                     ViewerAdjustButton(
                         onClick = onClose,
                         modifier = Modifier.size(48.dp).background(Selection, CircleShape),
@@ -525,11 +487,6 @@ private fun AdjustmentIcon(control: AdjustmentControl?, color: Color) {
                 line(2f, 13f, 5f, 7f)
                 line(5f, 7f, 9f, 4f)
                 line(9f, 4f, 14f, 3f)
-            }
-            AdjustmentControl.Noise -> {
-                for (x in 1..3) for (y in 1..3) {
-                    drawCircle(color, (if (x == 2 && y == 2) 1.75f else 0.85f) * unit, Offset(x * 4f * unit, y * 4f * unit))
-                }
             }
         }
     }
