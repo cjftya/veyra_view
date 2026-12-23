@@ -31,8 +31,8 @@ android {
         applicationId = "com.core.veyraview"
         minSdk = 24
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.0.9"
+        versionCode = 4
+        versionName = "1.0.10"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
